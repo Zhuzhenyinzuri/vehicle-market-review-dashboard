@@ -107,3 +107,18 @@ create policy "public users can view targets" on public.budget_targets
   for select to anon using (true);
 create policy "public users can view versions" on public.data_versions
   for select to anon using (true);
+
+-- Authenticated users can submit data through data-upload.html.
+grant insert, update on public.market_data, public.km_monthly_data, public.budget_targets to authenticated;
+create policy "authenticated users can insert market data" on public.market_data
+  for insert to authenticated with check (true);
+create policy "authenticated users can update market data" on public.market_data
+  for update to authenticated using (true) with check (true);
+create policy "authenticated users can insert KM data" on public.km_monthly_data
+  for insert to authenticated with check (true);
+create policy "authenticated users can update KM data" on public.km_monthly_data
+  for update to authenticated using (true) with check (true);
+create policy "authenticated users can insert targets" on public.budget_targets
+  for insert to authenticated with check (true);
+create policy "authenticated users can update targets" on public.budget_targets
+  for update to authenticated using (true) with check (true);
