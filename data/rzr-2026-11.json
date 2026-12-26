@@ -1,0 +1,45 @@
+{
+  "vehicle": "Polaris RZR",
+  "site": "Amazon US",
+  "currency": "USD",
+  "data_month": "2026-11-01",
+  "source_file": "RZR车型复盘 202611.xlsx",
+  "source_sheets": [
+    "市场信息数据源-销量",
+    "市场信息数据源-销售额",
+    "销售情况数据源",
+    "市场复盘总表",
+    "FBT",
+    "复购率-整体",
+    "关联-购买率",
+    "关联-bundle"
+  ],
+  "market": {
+    "market_units": 12240,
+    "market_sales": 1071569.55,
+    "data_scope": "三级车型字段包含RZR，2026年11月"
+  },
+  "km": {
+    "km_sales": 465151.91,
+    "ad_spend": 41696.55,
+    "source_scope": "销售情况数据源，2026年11月，US站，三级车型包含RZR",
+    "ad_rate": 0.08964
+  },
+  "calculated": {
+    "sales_share": 0.43399,
+    "market_avg_order_value": null,
+    "km_avg_order_value": null,
+    "refund_rate": null,
+    "profit_rate": null
+  },
+  "available_history_months": [
+    "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06",
+    "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"
+  ],
+  "notes": [
+    "市场销量和销售额可直接用于市场竞争格局",
+    "KM销售额和站内广告花费可用于经营质量与广告费率",
+    "当前未从文件中确认完整KM销量、退款额、利润、预算目标",
+    "客诉原始表、关键词搜索量及近90/180天趋势未在当前快照中确认"
+  ]
+}
