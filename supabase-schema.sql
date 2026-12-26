@@ -1,0 +1,93 @@
+-- Vehicle market review dashboard: initial Supabase schema
+create extension if not exists pgcrypto;
+
+create table if not exists public.vehicle_models (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  brand text,
+  vehicle_level text,
+  owner_email text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.market_data (
+  id uuid primary key default gen_random_uuid(),
+  vehicle_id uuid not null references public.vehicle_models(id) on delete cascade,
+  data_month date not null,
+  asin text,
+  brand text,
+  market_units numeric not null default 0,
+  market_sales numeric not null default 0,
+  km_units numeric not null default 0,
+  km_sales numeric not null default 0,
+  version_no integer not null default 1,
+  submitted_by text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.km_monthly_data (
+  id uuid primary key default gen_random_uuid(),
+  vehicle_id uuid not null references public.vehicle_models(id) on delete cascade,
+  data_month date not null,
+  units numeric not null default 0,
+  sales numeric not null default 0,
+  net_sales numeric not null default 0,
+  traffic numeric not null default 0,
+  conversion_rate numeric not null default 0,
+  ad_spend numeric not null default 0,
+  refund_amount numeric not null default 0,
+  profit numeric not null default 0,
+  version_no integer not null default 1,
+  submitted_by text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.budget_targets (
+  id uuid primary key default gen_random_uuid(),
+  vehicle_id uuid not null references public.vehicle_models(id) on delete cascade,
+  data_month date not null,
+  sales_budget numeric not null default 0,
+  profit_target numeric not null default 0,
+  version_no integer not null default 1,
+  submitted_by text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.data_versions (
+  id uuid primary key default gen_random_uuid(),
+  table_name text not null,
+  record_id uuid not null,
+  version_no integer not null,
+  operation text not null check (operation in ('insert','update','delete','restore')),
+  before_data jsonb,
+  after_data jsonb,
+  submitted_by text,
+  created_at timestamptz not null default now()
+);
+
+insert into public.vehicle_models (name, brand) values
+  ('Polaris RZR', 'Polaris'),
+  ('Polaris Ranger', 'Polaris'),
+  ('Polaris General', 'Polaris'),
+  ('Honda Talon', 'Honda'),
+  ('Polaris XD1500', 'Polaris'),
+  ('Uforce', 'CFMOTO')
+on conflict (name) do nothing;
+
+alter table public.vehicle_models enable row level security;
+alter table public.market_data enable row level security;
+alter table public.km_monthly_data enable row level security;
+alter table public.budget_targets enable row level security;
+alter table public.data_versions enable row level security;
+
+create policy "authenticated users can view vehicle models" on public.vehicle_models
+  for select to authenticated using (true);
+create policy "authenticated users can view market data" on public.market_data
+  for select to authenticated using (true);
+create policy "authenticated users can view KM data" on public.km_monthly_data
+  for select to authenticated using (true);
+create policy "authenticated users can view targets" on public.budget_targets
+  for select to authenticated using (true);
+create policy "authenticated users can view versions" on public.data_versions
+  for select to authenticated using (true);
