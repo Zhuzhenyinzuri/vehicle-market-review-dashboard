@@ -91,3 +91,19 @@ create policy "authenticated users can view targets" on public.budget_targets
   for select to authenticated using (true);
 create policy "authenticated users can view versions" on public.data_versions
   for select to authenticated using (true);
+
+-- The dashboard is publicly viewable on GitHub Pages. Allow anonymous read-only access.
+grant usage on schema public to anon, authenticated;
+grant select on public.vehicle_models, public.market_data, public.km_monthly_data,
+  public.budget_targets, public.data_versions to anon, authenticated;
+
+create policy "public users can view active vehicle models" on public.vehicle_models
+  for select to anon using (is_active = true);
+create policy "public users can view market data" on public.market_data
+  for select to anon using (true);
+create policy "public users can view KM data" on public.km_monthly_data
+  for select to anon using (true);
+create policy "public users can view targets" on public.budget_targets
+  for select to anon using (true);
+create policy "public users can view versions" on public.data_versions
+  for select to anon using (true);
