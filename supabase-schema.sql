@@ -66,6 +66,26 @@ create table if not exists public.data_versions (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.customer_complaints (
+  id uuid primary key default gen_random_uuid(),
+  vehicle_id uuid not null references public.vehicle_models(id) on delete cascade,
+  data_month date not null,
+  complaint_date date,
+  asin text,
+  sku text,
+  product_name text,
+  rating numeric,
+  complaint_text text,
+  complaint_type text,
+  responsibility text,
+  severity text,
+  ai_summary text,
+  suggested_action text,
+  status text not null default '待处理',
+  submitted_by text,
+  created_at timestamptz not null default now()
+);
+
 insert into public.vehicle_models (name, brand) values
   ('Polaris RZR', 'Polaris'),
   ('Polaris Ranger', 'Polaris'),
@@ -80,6 +100,7 @@ alter table public.market_data enable row level security;
 alter table public.km_monthly_data enable row level security;
 alter table public.budget_targets enable row level security;
 alter table public.data_versions enable row level security;
+alter table public.customer_complaints enable row level security;
 
 create policy "authenticated users can view vehicle models" on public.vehicle_models
   for select to authenticated using (true);
@@ -95,7 +116,7 @@ create policy "authenticated users can view versions" on public.data_versions
 -- The dashboard is publicly viewable on GitHub Pages. Allow anonymous read-only access.
 grant usage on schema public to anon, authenticated;
 grant select on public.vehicle_models, public.market_data, public.km_monthly_data,
-  public.budget_targets, public.data_versions to anon, authenticated;
+  public.budget_targets, public.data_versions, public.customer_complaints to anon, authenticated;
 
 create policy "public users can view active vehicle models" on public.vehicle_models
   for select to anon using (is_active = true);
@@ -107,6 +128,14 @@ create policy "public users can view targets" on public.budget_targets
   for select to anon using (true);
 create policy "public users can view versions" on public.data_versions
   for select to anon using (true);
+create policy "public users can view complaints" on public.customer_complaints
+  for select to anon using (true);
+
+grant insert, update on public.customer_complaints to authenticated;
+create policy "authenticated users can insert complaints" on public.customer_complaints
+  for insert to authenticated with check (true);
+create policy "authenticated users can update complaints" on public.customer_complaints
+  for update to authenticated using (true) with check (true);
 
 -- Authenticated users can submit data through data-upload.html.
 grant insert, update on public.market_data, public.km_monthly_data, public.budget_targets to authenticated;
