@@ -21,6 +21,20 @@
     const totalMarket=stats.reduce((a,x)=>a+(Number(x.m?.market_sales)||0),0), totalKm=stats.reduce((a,x)=>a+(Number(x.k?.sales)||0),0);
     const kpis=[...document.querySelectorAll('#homePage .metric-card .metric-value')].slice(0,7);
     if(kpis.length){[money(totalMarket),money(totalKm),totalMarket?pct(totalKm/totalMarket):'待补充','待补充','待补充','待补充','待补充'].forEach((x,i)=>{if(kpis[i])kpis[i].textContent=x;});}
+    const internalCards=[...document.querySelectorAll('#kmInternal .metric-card .metric-value')];
+    if(internalCards.length){
+      const k=stats.find(x=>x.k)?.k;
+      const ad=k?.sales?pct(k.ad_spend/k.sales):'待补充', ref=k?.sales?pct(k.refund_amount/k.sales):'待补充', pro=k?.sales?pct(k.profit/k.sales):'待补充';
+      ['待补充','待补充',pro,ad,ref].forEach((x,i)=>{if(internalCards[i])internalCards[i].textContent=x;});
+    }
+    const title=document.getElementById('vehicleTitle')?.textContent?.toLowerCase();
+    const detail=stats.find(x=>title && x.v.name.toLowerCase()===title);
+    if(detail){
+      const vals=[money(detail.m?.market_sales),detail.m&&detail.k&&detail.m.market_sales?pct(detail.k.sales/detail.m.market_sales):'待补充',money(detail.k?.sales),detail.share==null?'待补充':pct(detail.share)];
+      document.querySelectorAll('#tab-overview .kpi .value').forEach((el,i)=>{if(vals[i])el.textContent=vals[i];});
+      const compare=[money(detail.m?.market_sales),money(detail.k?.sales),num(detail.m?.market_units),num(detail.k?.units),detail.m?.market_sales&&detail.m?.market_units?money(detail.m.market_sales/detail.m.market_units):'待补充'];
+      document.querySelectorAll('#tab-overview .compare .placeholder').forEach((el,i)=>{if(compare[i])el.textContent=compare[i];});
+    }
     document.querySelectorAll('#marketCompetition tbody tr[data-open]').forEach(row=>{const s=stats.find(x=>x.v.name===row.querySelector('b')?.textContent);if(!s)return;const vals=[money(s.m?.market_sales),num(s.m?.market_units),money(s.k?.sales),num(s.k?.units),pct(s.share),pct(s.share),s.k?.units&&s.k?.sales?money(s.k.sales/s.k.units):'待补充'];[...row.cells].slice(1,8).forEach((c,i)=>c.textContent=vals[i]);});
     document.querySelectorAll('#kmInternal tbody tr[data-open]').forEach(row=>{const s=stats.find(x=>x.v.name===row.querySelector('b')?.textContent);if(!s)return;const rate=s.k?.sales?s.k.ad_spend/s.k.sales:null, refund=s.k?.sales?s.k.refund_amount/s.k.sales:null, profit=s.k?.sales?s.k.profit/s.k.sales:null;const vals=['待补充','待补充',pct(profit),pct(rate),pct(refund),pct(profit),pct(rate),pct(refund),'待补充'];[...row.cells].slice(1,11).forEach((c,i)=>c.textContent=vals[i]);});
     document.addEventListener('click', e => {
