@@ -86,6 +86,30 @@ create table if not exists public.customer_complaints (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.category_share (
+  id uuid primary key default gen_random_uuid(), vehicle_id uuid not null references public.vehicle_models(id) on delete cascade,
+  data_month date not null, vehicle_level text, category_level text, category_name text,
+  market_units numeric default 0, market_sales numeric default 0, km_units numeric default 0, km_sales numeric default 0,
+  submitted_by text, created_at timestamptz not null default now()
+);
+create table if not exists public.aba_data (
+  id uuid primary key default gen_random_uuid(), vehicle_id uuid not null references public.vehicle_models(id) on delete cascade,
+  data_month date not null, vehicle_level text, keyword text, search_volume numeric default 0,
+  click_share numeric default 0, conversion_share numeric default 0, brand_share numeric default 0,
+  trend_90d text, trend_180d text, submitted_by text, created_at timestamptz not null default now()
+);
+create table if not exists public.opportunity_data (
+  id uuid primary key default gen_random_uuid(), vehicle_id uuid not null references public.vehicle_models(id) on delete cascade,
+  data_month date not null, vehicle_level text, keyword_type text, keyword text, search_volume numeric default 0,
+  trend_90d text, trend_180d text, opportunity_level text, submitted_by text, created_at timestamptz not null default now()
+);
+create table if not exists public.fbt_bundle_data (
+  id uuid primary key default gen_random_uuid(), vehicle_id uuid not null references public.vehicle_models(id) on delete cascade,
+  data_month date not null, record_type text, main_asin text, related_asin text, related_sku text,
+  fbt_position text, purchase_count numeric default 0, purchase_rate numeric default 0, repeat_rate numeric default 0,
+  notes text, submitted_by text, created_at timestamptz not null default now()
+);
+
 insert into public.vehicle_models (name, brand) values
   ('Polaris RZR', 'Polaris'),
   ('Polaris Ranger', 'Polaris'),
@@ -102,6 +126,10 @@ alter table public.km_monthly_data enable row level security;
 alter table public.budget_targets enable row level security;
 alter table public.data_versions enable row level security;
 alter table public.customer_complaints enable row level security;
+alter table public.category_share enable row level security;
+alter table public.aba_data enable row level security;
+alter table public.opportunity_data enable row level security;
+alter table public.fbt_bundle_data enable row level security;
 
 create policy "authenticated users can view vehicle models" on public.vehicle_models
   for select to authenticated using (true);
@@ -118,6 +146,7 @@ create policy "authenticated users can view versions" on public.data_versions
 grant usage on schema public to anon, authenticated;
 grant select on public.vehicle_models, public.market_data, public.km_monthly_data,
   public.budget_targets, public.data_versions, public.customer_complaints to anon, authenticated;
+grant select on public.category_share, public.aba_data, public.opportunity_data, public.fbt_bundle_data to anon, authenticated;
 
 create policy "public users can view active vehicle models" on public.vehicle_models
   for select to anon using (is_active = true);
@@ -131,12 +160,21 @@ create policy "public users can view versions" on public.data_versions
   for select to anon using (true);
 create policy "public users can view complaints" on public.customer_complaints
   for select to anon using (true);
+create policy "public users can view category share" on public.category_share for select to anon using (true);
+create policy "public users can view ABA" on public.aba_data for select to anon using (true);
+create policy "public users can view opportunities" on public.opportunity_data for select to anon using (true);
+create policy "public users can view FBT data" on public.fbt_bundle_data for select to anon using (true);
 
 grant insert, update on public.customer_complaints to authenticated;
 create policy "authenticated users can insert complaints" on public.customer_complaints
   for insert to authenticated with check (true);
 create policy "authenticated users can update complaints" on public.customer_complaints
   for update to authenticated using (true) with check (true);
+grant insert, update on public.category_share, public.aba_data, public.opportunity_data, public.fbt_bundle_data to authenticated;
+create policy "authenticated users can insert category share" on public.category_share for insert to authenticated with check (true);
+create policy "authenticated users can insert ABA" on public.aba_data for insert to authenticated with check (true);
+create policy "authenticated users can insert opportunities" on public.opportunity_data for insert to authenticated with check (true);
+create policy "authenticated users can insert FBT data" on public.fbt_bundle_data for insert to authenticated with check (true);
 
 -- Authenticated users can submit data through data-upload.html.
 grant insert, update on public.market_data, public.km_monthly_data, public.budget_targets to authenticated;
