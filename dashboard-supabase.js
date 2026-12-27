@@ -36,7 +36,8 @@
         [money(s.m?.market_sales), money(s.k?.sales), num(s.m?.market_units), num(s.k?.units), s.m?.market_sales&&s.m?.market_units?money(s.m.market_sales/s.m.market_units):'待补充'].forEach((v,i)=>{if(cells[i])cells[i].textContent=v;});
       }, 0);
     }, {once:false});
-    const nav=document.getElementById('vehicleNav'); if(nav && window.vehicles){ window.vehicles.splice(0,window.vehicles.length,...models.map(x=>({id:x.id,name:x.name,brand:x.brand}))); }
+    const nav=document.getElementById('vehicleNav');
   }
-  load().catch(console.error);
+  load().catch(err => { console.error(err); const el=document.querySelector('.sub'); if(el) el.textContent='数据连接失败：'+err.message; });
+  window.addEventListener('load', () => setTimeout(() => load().catch(console.error), 700));
 })();
