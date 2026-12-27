@@ -117,7 +117,9 @@ insert into public.vehicle_models (name, brand) values
   ('Honda Talon', 'Honda'),
   ('Polaris XD1500', 'Polaris'),
   ('Uforce', 'CFMOTO'),
-  ('Zforce', 'CFMOTO')
+  ('Zforce', 'CFMOTO'),
+  ('Honda Pioneer', 'Honda'),
+  ('CFMOTO ZForce', 'CFMOTO')
 on conflict (name) do nothing;
 
 alter table public.vehicle_models enable row level security;
