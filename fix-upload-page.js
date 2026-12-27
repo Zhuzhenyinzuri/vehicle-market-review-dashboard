@@ -1,4 +1,4 @@
-const fs = require('fs');
+import fs from 'fs';
 for (const file of ['data-upload-final.html', 'data-upload-v9.html']) {
   let s = fs.readFileSync(file, 'utf8');
   s = s.replace(
