@@ -1,0 +1,27 @@
+-- 第5步：客诉前台汇总视图
+create or replace view public.vehicle_complaint_summary as
+select
+  vehicle_id,
+  data_month,
+  count(*) as complaint_count,
+  count(*) filter (where severity = '高') as high_severity_count,
+  count(*) filter (where responsibility = '运营端') as operation_count,
+  count(*) filter (where responsibility = '产品端') as product_count,
+  count(*) filter (where responsibility = '供应链端') as supply_chain_count,
+  count(*) filter (where responsibility = '物流端') as logistics_count,
+  count(*) filter (where status = '待处理') as pending_count
+from public.customer_complaints
+group by vehicle_id, data_month;
+
+grant select on public.vehicle_complaint_summary to anon, authenticated;
+
+create or replace view public.vehicle_complaint_type_summary as
+select
+  vehicle_id,
+  data_month,
+  complaint_type,
+  count(*) as complaint_count
+from public.customer_complaints
+group by vehicle_id, data_month, complaint_type;
+
+grant select on public.vehicle_complaint_type_summary to anon, authenticated;
