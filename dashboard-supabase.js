@@ -1,16 +1,21 @@
 (function () {
   if (!window.supabase || !window.SUPABASE_CONFIG) return;
   const db = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.publishableKey);
+  const rest = async (table, query) => {
+    const r = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/${table}?${query || 'select=*'}`, {headers:{apikey:SUPABASE_CONFIG.publishableKey, Authorization:`Bearer ${SUPABASE_CONFIG.publishableKey}`}});
+    if (!r.ok) throw new Error(`${table}: ${r.status}`);
+    return r.json();
+  };
   const money = n => n == null ? '待补充' : '$' + Number(n).toLocaleString('en-US', {maximumFractionDigits: 0});
   const num = n => n == null ? '待补充' : Number(n).toLocaleString('en-US', {maximumFractionDigits: 0});
   const pct = n => n == null ? '待补充' : (Number(n) * 100).toFixed(1) + '%';
   async function load() {
     const month = new Date(); month.setDate(1);
-    const {data: models} = await db.from('vehicle_models').select('id,name,brand').eq('is_active', true).order('name');
+    const models = await rest('vehicle_models', 'select=id,name,brand&is_active=eq.true&order=name');
     if (!models || !models.length) return;
     const ids = models.map(x => x.id);
-    const {data: market} = await db.from('market_data').select('*').in('vehicle_id', ids).order('data_month', {ascending:false});
-    const {data: km} = await db.from('km_monthly_data').select('*').in('vehicle_id', ids).order('data_month', {ascending:false});
+    const market = await rest('market_data', 'select=*&order=data_month.desc');
+    const km = await rest('km_monthly_data', 'select=*&order=data_month.desc');
     const latest = rows => rows?.[0];
     const byId = (rows, id) => latest(rows?.filter(x => x.vehicle_id === id));
     const stats = models.map(v => { const m=byId(market,v.id), k=byId(km,v.id); return {v,m,k,share:m&&k&&m.market_sales ? k.sales/m.market_sales : null}; });
