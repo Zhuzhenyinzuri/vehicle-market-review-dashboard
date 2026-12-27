@@ -1,6 +1,5 @@
 (function () {
-  if (!window.supabase || !window.SUPABASE_CONFIG) return;
-  const db = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.publishableKey);
+  if (!window.SUPABASE_CONFIG) return;
   const rest = async (table, query) => {
     const r = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/${table}?${query || 'select=*'}`, {headers:{apikey:SUPABASE_CONFIG.publishableKey, Authorization:`Bearer ${SUPABASE_CONFIG.publishableKey}`}});
     if (!r.ok) throw new Error(`${table}: ${r.status}`);
