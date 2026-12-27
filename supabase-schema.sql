@@ -117,6 +117,7 @@ insert into public.vehicle_models (name, brand) values
   ('Honda Talon', 'Honda'),
   ('Polaris XD1500', 'Polaris'),
   ('Uforce', 'CFMOTO'),
+  ('CFMOTO UForce', 'CFMOTO'),
   ('Zforce', 'CFMOTO'),
   ('Honda Pioneer', 'Honda'),
   ('CFMOTO ZForce', 'CFMOTO')
