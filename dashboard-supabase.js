@@ -11,7 +11,7 @@
     const ids = models.map(x => x.id);
     const {data: market} = await db.from('market_data').select('*').in('vehicle_id', ids).order('data_month', {ascending:false});
     const {data: km} = await db.from('km_monthly_data').select('*').in('vehicle_id', ids).order('data_month', {ascending:false});
-    const latest = rows => rows?.filter(x => new Date(x.data_month) <= month)[0];
+    const latest = rows => rows?.[0];
     const byId = (rows, id) => latest(rows?.filter(x => x.vehicle_id === id));
     const stats = models.map(v => { const m=byId(market,v.id), k=byId(km,v.id); return {v,m,k,share:m&&k&&m.market_sales ? k.sales/m.market_sales : null}; });
     const totalMarket=stats.reduce((a,x)=>a+(Number(x.m?.market_sales)||0),0), totalKm=stats.reduce((a,x)=>a+(Number(x.k?.sales)||0),0);
@@ -19,6 +19,19 @@
     if(kpis.length){[money(totalMarket),money(totalKm),totalMarket?pct(totalKm/totalMarket):'待补充','待补充','待补充','待补充','待补充'].forEach((x,i)=>{if(kpis[i])kpis[i].textContent=x;});}
     document.querySelectorAll('#marketCompetition tbody tr[data-open]').forEach(row=>{const s=stats.find(x=>x.v.name===row.querySelector('b')?.textContent);if(!s)return;const vals=[money(s.m?.market_sales),num(s.m?.market_units),money(s.k?.sales),num(s.k?.units),pct(s.share),pct(s.share),s.k?.units&&s.k?.sales?money(s.k.sales/s.k.units):'待补充'];[...row.cells].slice(1,8).forEach((c,i)=>c.textContent=vals[i]);});
     document.querySelectorAll('#kmInternal tbody tr[data-open]').forEach(row=>{const s=stats.find(x=>x.v.name===row.querySelector('b')?.textContent);if(!s)return;const rate=s.k?.sales?s.k.ad_spend/s.k.sales:null, refund=s.k?.sales?s.k.refund_amount/s.k.sales:null, profit=s.k?.sales?s.k.profit/s.k.sales:null;const vals=['待补充','待补充',pct(profit),pct(rate),pct(refund),pct(profit),pct(rate),pct(refund),'待补充'];[...row.cells].slice(1,11).forEach((c,i)=>c.textContent=vals[i]);});
+    document.addEventListener('click', e => {
+      const target = e.target.closest('[data-open]');
+      if (!target) return;
+      const name = target.dataset.name || target.querySelector('b')?.textContent?.toLowerCase();
+      const s = stats.find(x => x.v.name.toLowerCase() === name);
+      if (!s) return;
+      setTimeout(() => {
+        const cards = document.querySelectorAll('#tab-overview .kpi .value');
+        [money(s.m?.market_sales), money(s.k?.sales), s.share == null ? '待补充' : pct(s.share), '待补充'].forEach((v,i)=>{if(cards[i])cards[i].textContent=v;});
+        const cells = document.querySelectorAll('#tab-overview .compare .placeholder');
+        [money(s.m?.market_sales), money(s.k?.sales), num(s.m?.market_units), num(s.k?.units), s.m?.market_sales&&s.m?.market_units?money(s.m.market_sales/s.m.market_units):'待补充'].forEach((v,i)=>{if(cells[i])cells[i].textContent=v;});
+      }, 0);
+    }, {once:false});
     const nav=document.getElementById('vehicleNav'); if(nav && window.vehicles){ window.vehicles.splice(0,window.vehicles.length,...models.map(x=>({id:x.id,name:x.name,brand:x.brand}))); }
   }
   load().catch(console.error);
