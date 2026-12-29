@@ -106,6 +106,32 @@
     };
   }
 
+  window.mapComplaintAsins = async function (rows, kmFile) {
+    const counts = { original: 0, matched: 0, unmatched: 0, ambiguous: 0, missingSku: 0 };
+    const needsAsin = [];
+    for (const row of rows) {
+      row.asin = [row.ASIN, row['子Asin'], row['子ASIN'], row.asin].map(toAsin).find(isAsin) ?? null;
+      if (row.asin) counts.original++;
+      else needsAsin.push(row);
+    }
+    if (!needsAsin.length) return `原表 ASIN ${counts.original} 行`;
+    if (!kmFile) return `原表 ASIN ${counts.original} 行 · 未填写 ${needsAsin.length} 行，可在 2B 选择 KM 内部表后重新预览`;
+
+    const { bySku } = readKmMapping(XLSX.read(await kmFile.arrayBuffer(), { raw: true }));
+    for (const row of needsAsin) {
+      const sku = text(row['平台SKU']) || text(row.MSKU) || text(row['Seller SKU']) || text(row.SKU) || text(row.sku);
+      const candidates = bySku.get(sku);
+      if (!sku) counts.missingSku++;
+      else if (!candidates) counts.unmatched++;
+      else if (candidates.size !== 1) counts.ambiguous++;
+      else {
+        [row.asin] = candidates;
+        counts.matched++;
+      }
+    }
+    return `原表 ASIN ${counts.original} 行 · 2B 补齐 ${counts.matched} 行 · 未匹配 ${counts.unmatched} 行 · SKU 对应多个 ASIN ${counts.ambiguous} 行 · 缺少 SKU ${counts.missingSku} 行`;
+  };
+
   window.previewKmOrders = async function (kmFile, orderFile) {
     const [kmBuffer, orderBuffer] = await Promise.all([
       kmFile.arrayBuffer(),
