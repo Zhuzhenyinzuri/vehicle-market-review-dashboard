@@ -20,6 +20,12 @@ window.parseMarketWorkbook = function (wb, selectedMonth) {
     const parsed = Number(cleaned);
     return Number.isFinite(parsed) ? (negative ? -parsed : parsed) : 0;
   };
+  const monthKey = value => {
+    const text = String(value ?? '').trim();
+    const match = text.match(/(20\d{2})\s*[-/.年]\s*(\d{1,2})/);
+    if (!match) return null;
+    return `${match[1]}-${String(match[2]).padStart(2, '0')}`;
+  };
   const asinAliases = ['ASIN', 'asin', '$ASIN', '父ASIN', '子ASIN', 'ASIN编号'];
   const pickAsin = row => {
     const exact = Object.keys(row || {}).find(key => String(key).trim() === 'ASIN');
@@ -27,8 +33,8 @@ window.parseMarketWorkbook = function (wb, selectedMonth) {
   };
   const brandAliases = ['品牌', 'Brand', 'brand', '品牌名称'];
   const read = name => name ? XLSX.utils.sheet_to_json(wb.Sheets[name], { defval: null }) : [];
-  const salesSheet = wb.SheetNames.find(name => name.includes('市场销售额'));
-  const unitsSheet = wb.SheetNames.find(name => name.includes('市场销量'));
+  const salesSheet = wb.SheetNames.find(name => name.includes('销售额'));
+  const unitsSheet = wb.SheetNames.find(name => name.includes('销量'));
   const fallbackSheet = wb.SheetNames.find(name => {
     const rows = read(name);
     const keys = Object.keys(rows[0] || {});
@@ -36,32 +42,42 @@ window.parseMarketWorkbook = function (wb, selectedMonth) {
   });
   const sales = read(salesSheet || fallbackSheet);
   const units = read(unitsSheet);
-  const monthColumn = (row, type) => {
-    const keys = Object.keys(row || {});
-    const monthKeys = keys.filter(key => String(key).replace(/\s/g, '').includes(selectedMonth));
-    return monthKeys.find(key => type === 'sales' ? String(key).includes('$') : !String(key).includes('$'))
-      || monthKeys[0]
-      || null;
-  };
-  const map = new Map();
+  const monthColumns = (row, type) => Object.keys(row || {})
+    .map(key => ({ key, month: monthKey(key) }))
+    .filter(item => item.month && (type !== 'sales' || String(item.key).includes('$')) && (type !== 'units' || !String(item.key).includes('$')));
+  const monthlyMap = new Map();
   const mergeRow = (row, type) => {
     const asin = String(pickAsin(row) ?? '').trim();
     if (!asin) return;
-    const current = map.get(asin) || { asin, brand: null, market_sales: 0, market_units: 0 };
+    const columns = monthColumns(row, type);
+    if (!columns.length) return;
     const brand = pick(row, brandAliases);
-    if (brand != null && String(brand).trim()) current.brand = String(brand).trim();
     const vehicleLevel = pick(row, ['二级车型', '三级车型', '车型', 'Vehicle Level', 'Vehicle']);
     const category = pick(row, ['三级品类', '品类', 'Category', 'category_name']);
-    if (vehicleLevel != null && current.vehicle_level == null) current.vehicle_level = vehicleLevel;
-    if (category != null && current.category_name == null) current.category_name = category;
-    const monthKey = monthColumn(row, type);
-    if (monthKey) current[type === 'sales' ? 'market_sales' : 'market_units'] = toNumber(row[monthKey]);
-    map.set(asin, current);
+    columns.forEach(({ key, month }) => {
+      const mapKey = `${asin}@@${month}`;
+      const current = monthlyMap.get(mapKey) || {
+        data_month: `${month}-01`, asin, brand: null, market_sales: 0, market_units: 0
+      };
+      if (brand != null && String(brand).trim()) current.brand = String(brand).trim();
+      if (vehicleLevel != null && current.vehicle_level == null) current.vehicle_level = vehicleLevel;
+      if (category != null && current.category_name == null) current.category_name = category;
+      current[type === 'sales' ? 'market_sales' : 'market_units'] = toNumber(row[key]);
+      monthlyMap.set(mapKey, current);
+    });
   };
   sales.forEach(row => mergeRow(row, 'sales'));
   units.forEach(row => mergeRow(row, 'units'));
+  const monthlyRows = [...monthlyMap.values()];
+  const selected = monthKey(selectedMonth) || selectedMonth;
+  const rows = monthlyRows
+    .filter(row => String(row.data_month).slice(0, 7) === selected)
+    .map(row => ({ ...row }));
   return {
-    rows: [...map.values()],
+    rows,
+    monthlyRows,
+    months: [...new Set(monthlyRows.map(row => String(row.data_month).slice(0, 7)))].sort(),
     sheets: [salesSheet || fallbackSheet, unitsSheet].filter(Boolean)
   };
 };
+
