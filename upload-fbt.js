@@ -79,7 +79,7 @@
       const rate = covered.size / total;
       const notes = `已确认覆盖 ${covered.size} / ${total} 个 KEMIMOTO ASIN，已采集 ${checked.size} 个，未核实 ${unchecked} 个${unchecked ? '。该结果为已确认的覆盖率下限' : ''}。`;
       return {
-        row: { metric_type: coverageMetric, purchase_rate: rate, notes },
+        row: { metric_type: coverageMetric, purchase_rate: rate, main_order_count: total, related_item_count: covered.size, has_fbt: checked.size > 0, has_valid_related: covered.size > 0, notes },
         message: `FBT 关联覆盖率${unchecked ? '下限' : ''} ${rateText(rate)}。\n${notes}`
       };
     }
