@@ -11,6 +11,15 @@ window.parseMarketWorkbook = function (wb, selectedMonth) {
     const key = findColumn(Object.keys(row || {}), aliases);
     return key ? row[key] : null;
   };
+  const toNumber = value => {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+    const raw = String(value ?? '').trim();
+    if (!raw) return 0;
+    const negative = /^\(.*\)$/.test(raw);
+    const cleaned = raw.replace(/[($,，\s]/g, '').replace(/\)$/g, '').replace(/%$/g, '');
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? (negative ? -parsed : parsed) : 0;
+  };
   const asinAliases = ['ASIN', 'asin', '$ASIN', '父ASIN', '子ASIN', 'ASIN编号'];
   const pickAsin = row => {
     const exact = Object.keys(row || {}).find(key => String(key).trim() === 'ASIN');
@@ -46,7 +55,7 @@ window.parseMarketWorkbook = function (wb, selectedMonth) {
     if (vehicleLevel != null && current.vehicle_level == null) current.vehicle_level = vehicleLevel;
     if (category != null && current.category_name == null) current.category_name = category;
     const monthKey = monthColumn(row, type);
-    if (monthKey) current[type === 'sales' ? 'market_sales' : 'market_units'] = Number(row[monthKey] || 0);
+    if (monthKey) current[type === 'sales' ? 'market_sales' : 'market_units'] = toNumber(row[monthKey]);
     map.set(asin, current);
   };
   sales.forEach(row => mergeRow(row, 'sales'));
