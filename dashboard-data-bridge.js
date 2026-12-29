@@ -153,7 +153,7 @@
 
   function renderFbt(data) {
     const rows = rowsAtMonth(data.fbt, data.month);
-    const actual = rows.filter(row => text(row.record_type) === '月度FBT实际' || !row.record_type);
+    const actual = rows.filter(row => text(row.record_type) !== 'FBT年度目标');
     if (!actual.length) return;
     const purchase = actual.find(row => row.metric_type === 'association_rate') || actual[0];
     const coverage = actual.find(row => row.metric_type === 'coverage_rate');
