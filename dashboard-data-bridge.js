@@ -18,6 +18,12 @@
   const uniqueCount = (rows, field) => new Set(rows.map(row => text(row[field])).filter(Boolean)).size;
   const headingSection = (root, title) => [...root.querySelectorAll('h2')]
     .find(heading => text(heading.textContent) === title)?.closest('.card');
+  const yoyValue = (rows, month, field) => {
+    if (!month) return null;
+    const priorMonth = `${Number(month.slice(0, 4)) - 1}-${month.slice(5, 7)}`;
+    const priorRows = rowsAtMonth(rows, priorMonth);
+    return priorRows.length ? sum(priorRows, field) : null;
+  };
 
   async function fetchTable(table, query) {
     const pageSize = 1000;
@@ -111,12 +117,19 @@
       if (values[index] !== undefined) element.textContent = values[index];
     });
 
+    const priorMarketSales = yoyValue(data.market, data.month, 'market_sales');
+    const priorMarketUnits = yoyValue(data.market, data.month, 'market_units');
+    const priorKmSales = yoyValue(data.km, data.month, 'sales');
+    const priorKmUnits = yoyValue(data.km, data.month, 'units');
     const compare = [
       money(market.sales), money(km.sales),
+      priorMarketSales && market.sales ? percent(market.sales / priorMarketSales - 1) : '待补充',
+      priorKmSales && km.sales ? percent(km.sales / priorKmSales - 1) : '待补充',
       market.units ? count(market.units) : '待补充', km.units ? count(km.units) : '待补充',
+      priorMarketUnits && market.units ? percent(market.units / priorMarketUnits - 1) : '待补充',
+      priorKmUnits && km.units ? percent(km.units / priorKmUnits - 1) : '待补充',
       market.units ? money(market.sales / market.units) : '待补充',
-      km.units ? money(km.sales / km.units) : '待补充',
-      count(market.asinCount), count(km.rows.length)
+      km.units ? money(km.sales / km.units) : '待补充'
     ];
     document.querySelectorAll('#tab-overview .compare .placeholder').forEach((element, index) => {
       if (compare[index] !== undefined) element.textContent = compare[index];
@@ -130,15 +143,32 @@
       ? `优先复核广告费率 ${percent(km.adSpend / km.sales)} 和退款率 ${percent(km.refundAmount / km.sales)}，再结合品类覆盖判断增长机会。`
       : 'KM销售数据尚未形成有效汇总，请检查 2B 数据范围。';
 
-    const trend = document.querySelector('#tab-overview .trend');
-    if (trend) {
-      const monthCount = new Set(data.market.map(monthOf).concat(data.km.map(monthOf)).filter(Boolean)).size;
-      trend.textContent = monthCount > 1
-        ? `已接入 ${monthCount} 个月的数据，当前月份为 ${data.month || '未识别'}。`
-        : `当前仅接入 ${monthCount || 0} 个月数据，至少需要 2 个月数据后才能绘制趋势。`;
-    }
+    renderTrend(data);
     renderFilters(data);
     renderSubmodels(data, market, km);
+  }
+
+  function renderTrend(data) {
+    const shell = document.querySelector('#tab-overview .chart-shell');
+    if (!shell) return;
+    const months = [...new Set(data.market.concat(data.km).map(monthOf).filter(Boolean))].sort().slice(-12);
+    const empty = shell.querySelector('.chart-empty');
+    if (months.length < 2) {
+      if (empty) empty.innerHTML = `<b>趋势数据不足</b><br>当前接入 ${months.length || 0} 个月数据，至少需要 2 个月数据后才能绘制趋势。`;
+      return;
+    }
+    const marketSeries = months.map(month => sum(rowsAtMonth(data.market, month), 'market_sales'));
+    const kmSeries = months.map(month => sum(rowsAtMonth(data.km, month), 'sales'));
+    const shareSeries = months.map((month, index) => marketSeries[index] ? kmSeries[index] / marketSeries[index] : 0);
+    const maxSales = Math.max(...marketSeries, ...kmSeries, 1);
+    const x = index => 58 + (672 * index / Math.max(months.length - 1, 1));
+    const y = value => 242 - (200 * value / maxSales);
+    const shareY = value => 242 - (200 * Math.min(Math.max(value, 0), 1));
+    const points = (series, yFn) => series.map((value, index) => `${x(index).toFixed(1)},${yFn(value).toFixed(1)}`).join(' ');
+    const labels = months.map((month, index) => `<text class="chart-label" x="${x(index).toFixed(1)}" y="263" text-anchor="middle">${month.slice(5)}</text>`).join('');
+    const grids = [60, 105, 150, 195].map(gridY => `<line class="chart-grid" x1="58" y1="${gridY}" x2="730" y2="${gridY}"/>`).join('');
+    shell.querySelector('svg').innerHTML = `<line class="chart-axis" x1="58" y1="24" x2="58" y2="242"/><line class="chart-axis" x1="58" y1="242" x2="730" y2="242"/>${grids}${labels}<polyline points="${points(marketSeries, y)}" fill="none" stroke="#9fb8ee" stroke-width="2.5"/><polyline points="${points(kmSeries, y)}" fill="none" stroke="#3267d6" stroke-width="2.5"/><polyline points="${points(shareSeries, shareY)}" fill="none" stroke="#0b946d" stroke-width="2.5"/>`;
+    if (empty) empty.remove();
   }
 
   function renderFilters(data) {
