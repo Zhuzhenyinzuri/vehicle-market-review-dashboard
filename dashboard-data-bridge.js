@@ -73,8 +73,8 @@
     const values = [
       money(market.sales),
       money(km.sales),
-      salesShare == null ? '待补充' : percent(salesShare),
-      unitShare == null ? '待补充' : percent(unitShare)
+      salesShare == null ? '待补充' : salesShare > 1 ? '待复核' : percent(salesShare),
+      unitShare == null ? '待补充' : unitShare > 1 ? '待复核' : percent(unitShare)
     ];
     document.querySelectorAll('#tab-overview .kpi .value').forEach((element, index) => {
       if (values[index] !== undefined) element.textContent = values[index];
@@ -92,7 +92,7 @@
     });
 
     const conclusions = document.querySelectorAll('#tab-overview .conclusion');
-    const shareText = salesShare == null ? '份额待补充' : `KM销售额市占 ${percent(salesShare)}`;
+    const shareText = salesShare == null ? '份额待补充' : salesShare > 1 ? 'KM销售汇总超过市场汇总，请复核2B文件是否包含合计行或跨月份数据' : `KM销售额市占 ${percent(salesShare)}`;
     if (conclusions[0]) conclusions[0].lastChild.textContent = `本月市场销售额 ${money(market.sales)}，KM销售额 ${money(km.sales)}，${shareText}。`;
     if (conclusions[1]) conclusions[1].lastChild.textContent = km.sales
       ? `优先复核广告费率 ${percent(km.adSpend / km.sales)} 和退款率 ${percent(km.refundAmount / km.sales)}，再结合品类覆盖判断增长机会。`
