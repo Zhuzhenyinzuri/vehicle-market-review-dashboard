@@ -104,7 +104,8 @@ files[k]=f;previews[k]=rows;const missing=(required[k]||[]).filter(x=>!mapping[x
   const length=Math.max(previews.rates?.length||0,previews.traffic?.length||0);
   const sourceRows=Array.from({length},(_,i)=>({...((previews.traffic||[])[i]||{}),...((previews.rates||[])[i]||{})}));
   const rateByMonth=new Map();
-  sourceRows.forEach(row=>{const dataMonth=normalizeMonthValue(row.data_month||row['数据月份']||row.month||row['月份'])||ym;if(!rateByMonth.has(dataMonth))rateByMonth.set(dataMonth,[]);rateByMonth.get(dataMonth).push(row)});
+  const sourceHasMonth=sourceRows.some(row=>normalizeMonthValue(row.data_month||row['数据月份']||row.month||row['月份']));
+  sourceRows.forEach(row=>{const dataMonth=normalizeMonthValue(row.data_month||row['数据月份']||row.month||row['月份']);if(!dataMonth&&sourceHasMonth)return;const targetMonth=dataMonth||ym;if(!rateByMonth.has(targetMonth))rateByMonth.set(targetMonth,[]);rateByMonth.get(targetMonth).push(row)});
   for(const [dataMonth,monthSourceRows] of rateByMonth){
     const asinOf=row=>String(row.asin||row['子Asin']||row['子ASIN']||row['ASIN']||'').trim().toUpperCase();
     let scopedRows=monthSourceRows;
