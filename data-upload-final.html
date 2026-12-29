@@ -116,6 +116,8 @@ files[k]=f;previews[k]=rows;const missing=(required[k]||[]).filter(x=>!mapping[x
     submitted_by:u.email
   }));
   const cleanRows=dropAggregateRateRows(rows);
+  const clear=await db.from('km_monthly_data').delete().eq('vehicle_id',vehicleId).eq('data_month',ym);
+  if(clear.error)throw clear.error;
   const x=await db.from('km_monthly_data').insert(cleanRows);
   if(x.error)throw x.error;
   done++
