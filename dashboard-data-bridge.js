@@ -20,10 +20,15 @@
     .find(heading => text(heading.textContent) === title)?.closest('.card');
 
   async function fetchTable(table, query) {
+    const pageSize = 1000;
     const loadPage = async offset => {
       const separator = query ? '&' : '';
-      const response = await fetch(config.url + '/rest/v1/' + table + '?' + query + separator + 'limit=1000&offset=' + offset, {
-        headers: { apikey: config.publishableKey, Authorization: 'Bearer ' + config.publishableKey }
+      const response = await fetch(config.url + '/rest/v1/' + table + '?' + query + separator + 'limit=' + pageSize + '&offset=' + offset, {
+        headers: {
+          apikey: config.publishableKey,
+          Authorization: 'Bearer ' + config.publishableKey,
+          Prefer: 'count=exact'
+        }
       });
       if (!response.ok) throw new Error(table + ': ' + response.status);
       const rows = await response.json();
@@ -32,10 +37,20 @@
       return { rows, total: totalMatch ? Number(totalMatch[1]) : null };
     };
     const first = await loadPage(0);
-    const total = first.total ?? first.rows.length;
-    const offsets = [];
-    for (let offset = 1000; offset < total; offset += 1000) offsets.push(offset);
-    const pages = await Promise.all(offsets.map(loadPage));
+    const pages = [];
+    if (first.total != null) {
+      const offsets = [];
+      for (let offset = pageSize; offset < first.total; offset += pageSize) offsets.push(offset);
+      pages.push(...await Promise.all(offsets.map(loadPage)));
+    } else {
+      let offset = pageSize;
+      let previous = first;
+      while (previous.rows.length === pageSize) {
+        previous = await loadPage(offset);
+        pages.push(previous);
+        offset += pageSize;
+      }
+    }
     return [first, ...pages].flatMap(page => page.rows);
   }
 
@@ -58,14 +73,24 @@
 
   function aggregateKm(rows, month) {
     const current = rowsAtMonth(rows, month);
+    const ordered = current.slice().sort((a, b) => number(b.sales) - number(a.sales));
+    const candidate = ordered[0];
+    const remainder = ordered.slice(1);
+    const remainderSales = sum(remainder, 'sales');
+    const remainderUnits = sum(remainder, 'units');
+    const salesMatch = remainderSales > 0 && Math.abs(number(candidate?.sales) - remainderSales) / Math.max(number(candidate?.sales), remainderSales) < 0.05;
+    const unitsMatch = remainderUnits > 0 && Math.abs(number(candidate?.units) - remainderUnits) / Math.max(number(candidate?.units), remainderUnits) < 0.05;
+    const hasAggregateRow = Boolean(candidate && remainder.length >= 10 && salesMatch && unitsMatch);
+    const usable = hasAggregateRow ? remainder : current;
     return {
-      sales: sum(current, 'sales'),
-      units: sum(current, 'units'),
-      traffic: sum(current, 'traffic'),
-      adSpend: sum(current, 'ad_spend'),
-      refundAmount: sum(current, 'refund_amount'),
-      profit: sum(current, 'profit'),
-      rows: current
+      sales: sum(usable, 'sales'),
+      units: sum(usable, 'units'),
+      traffic: sum(usable, 'traffic'),
+      adSpend: sum(usable, 'ad_spend'),
+      refundAmount: sum(usable, 'refund_amount'),
+      profit: sum(usable, 'profit'),
+      rows: usable,
+      excludedAggregateRows: hasAggregateRow ? [candidate] : []
     };
   }
 
@@ -78,9 +103,9 @@
     const unitShare = market.units ? km.units / market.units : null;
     const values = [
       money(market.sales),
+      '待补充',
       money(km.sales),
-      salesShare == null ? '待补充' : salesShare > 1 ? '待复核' : percent(salesShare),
-      unitShare == null ? '待补充' : unitShare > 1 ? '待复核' : percent(unitShare)
+      salesShare == null ? '待补充' : salesShare > 1 ? '待复核' : percent(salesShare)
     ];
     document.querySelectorAll('#tab-overview .kpi .value').forEach((element, index) => {
       if (values[index] !== undefined) element.textContent = values[index];
@@ -99,23 +124,43 @@
 
     const conclusions = document.querySelectorAll('#tab-overview .conclusion');
     const shareText = salesShare == null ? '份额待补充' : salesShare > 1 ? 'KM销售汇总超过市场汇总，请复核2B文件是否包含合计行或跨月份数据' : `KM销售额市占 ${percent(salesShare)}`;
-    if (conclusions[0]) conclusions[0].lastChild.textContent = `本月市场销售额 ${money(market.sales)}，KM销售额 ${money(km.sales)}，${shareText}。`;
+    const aggregateNote = km.excludedAggregateRows.length ? ` 已排除 ${km.excludedAggregateRows.length} 条疑似合计行。` : '';
+    if (conclusions[0]) conclusions[0].lastChild.textContent = `本月市场销售额 ${money(market.sales)}，KM销售额 ${money(km.sales)}，${shareText}。${aggregateNote}`;
     if (conclusions[1]) conclusions[1].lastChild.textContent = km.sales
       ? `优先复核广告费率 ${percent(km.adSpend / km.sales)} 和退款率 ${percent(km.refundAmount / km.sales)}，再结合品类覆盖判断增长机会。`
       : 'KM销售数据尚未形成有效汇总，请检查 2B 数据范围。';
 
     const trend = document.querySelector('#tab-overview .trend');
-    if (trend) trend.textContent = `已接入 ${new Set(data.market.map(monthOf).concat(data.km.map(monthOf)).filter(Boolean)).size} 个月的数据，当前月份为 ${data.month || '未识别'}。`;
+    if (trend) {
+      const monthCount = new Set(data.market.map(monthOf).concat(data.km.map(monthOf)).filter(Boolean)).size;
+      trend.textContent = monthCount > 1
+        ? `已接入 ${monthCount} 个月的数据，当前月份为 ${data.month || '未识别'}。`
+        : `当前仅接入 ${monthCount || 0} 个月数据，至少需要 2 个月数据后才能绘制趋势。`;
+    }
+    renderFilters(data);
     renderSubmodels(data, market, km);
   }
 
+  function renderFilters(data) {
+    const months = [...new Set([
+      ...data.market, ...data.km, ...data.budget, ...data.category,
+      ...data.aba, ...data.opportunity, ...data.fbt, ...data.complaints
+    ].map(monthOf).filter(Boolean))].sort().reverse();
+    const monthSelect = document.querySelector('#vehiclePage .controls select');
+    if (monthSelect && months.length) {
+      monthSelect.innerHTML = months.map(month => `<option value="${month}">${month.slice(0, 4)}年${Number(month.slice(5, 7))}月</option>`).join('');
+      monthSelect.value = data.month;
+    }
+  }
+
   function renderSubmodels(data, market, km) {
-    const section = headingSection(document.getElementById('tab-overview'), '3. 子车型 / 年款');
+    const section = [...document.querySelectorAll('#tab-overview .card')]
+      .find(card => text(card.querySelector('h2')?.textContent).includes('子车型 / 年款'));
     const body = section?.querySelector('tbody');
     if (!body) return;
     const sourceRows = market.rows.filter(row => row.vehicle_level || row.model_year);
     if (!sourceRows.length) {
-      body.innerHTML = '<tr><td colspan="7" class="placeholder">当前市场数据未保存子车型/年款字段</td><td><span class="status">待补充字段</span></td></tr>';
+      body.innerHTML = '<tr><td colspan="8" class="placeholder">当前市场数据未保存子车型/年款字段，请在上传映射中保留“二级车型 / 年款”字段</td></tr>';
       return;
     }
     const groups = new Map();
@@ -180,6 +225,22 @@
     const opportunities = rowsAtMonth(data.opportunity, data.month);
     const aba = rowsAtMonth(data.aba, data.month);
     const rows = opportunities.length ? opportunities : aba;
+    const km = aggregateKm(data.km, data.month);
+    let summary = document.getElementById('trafficSummary');
+    if (!summary) {
+      summary = document.createElement('div');
+      summary.id = 'trafficSummary';
+      summary.className = 'kpis section';
+      const panel = document.getElementById('tab-search');
+      panel?.prepend(summary);
+    }
+    const cvr = km.traffic ? km.units / km.traffic : null;
+    summary.innerHTML = [
+      ['流量', count(km.traffic)],
+      ['转化率', cvr == null ? '待补充' : percent(cvr)],
+      ['广告花费', money(km.adSpend)],
+      ['广告费率', km.sales ? percent(km.adSpend / km.sales) : '待补充']
+    ].map(([label, value]) => `<div class="card kpi"><div class="label">${label}</div><div class="value">${value}</div></div>`).join('');
     if (!rows.length) return;
     const keywordGrid = document.querySelectorAll('#tab-search .keyword-grid .small .placeholder');
     const keywordCount = new Set(rows.map(row => text(row.keyword)).filter(Boolean)).size;
@@ -226,11 +287,23 @@
   }
 
   function renderCompetition(data) {
-    const body = document.querySelector('#tab-competition table.table')?.tBodies[0];
-    if (!body) return;
+    const tables = document.querySelectorAll('#tab-competition table.table');
+    const refundBody = tables[0]?.tBodies[0];
+    const adBody = tables[1]?.tBodies[0];
+    if (!refundBody && !adBody) return;
     const km = aggregateKm(data.km, data.month);
     const market = aggregateMarket(data.market, data.month);
-    body.innerHTML = `<tr><td>2B汇总</td><td>${count(market.asinCount)}个ASIN</td><td>—</td><td>—</td><td>${money(km.sales)}</td><td>—</td><td>${km.traffic ? percent(km.units / km.traffic) : '待补充'}</td><td>${km.sales ? percent(km.adSpend / km.sales) : '待补充'}</td><td>${money(km.profit)}</td><td>—</td><td><span class="status">已接入</span></td></tr>`;
+    const complaintCount = rowsAtMonth(data.complaints, data.month).length;
+    if (refundBody) refundBody.innerHTML = `<tr>
+      <td>2B汇总</td><td>${count(market.asinCount)}个ASIN</td><td>全部</td><td>全部</td>
+      <td>${money(km.sales)}</td><td>${km.sales ? percent(km.refundAmount / km.sales) : '待补充'}</td><td>—</td>
+      <td>${complaintCount ? complaintCount + '条客诉' : '待补充'}</td><td>按客诉分类</td><td>待分配</td><td>待分配</td><td>待分配</td><td><span class="status">已接入</span></td>
+    </tr>`;
+    if (adBody) adBody.innerHTML = `<tr>
+      <td>2B汇总</td><td>${count(market.asinCount)}个ASIN</td><td>全部</td><td>全部</td>
+      <td>${money(km.sales)}</td><td>${km.sales ? percent(km.adSpend / km.sales) : '待补充'}</td><td>—</td>
+      <td>${km.sales ? (km.adSpend / km.sales > 0.1 ? '广告费率偏高' : '待判断') : '待补充'}</td><td>检查投放结构与转化</td><td>待分配</td><td><span class="status">已接入</span></td>
+    </tr>`;
   }
 
   function renderActions(data) {
@@ -254,14 +327,14 @@
       const vehicle = await currentVehicle();
       if (!vehicle) return;
       const dataSets = await Promise.allSettled([
-        fetchTable('market_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc'),
-        fetchTable('km_monthly_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc'),
-        fetchTable('budget_targets', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc'),
-        fetchTable('category_share', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc'),
-        fetchTable('aba_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc'),
-        fetchTable('opportunity_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc'),
-        fetchTable('fbt_bundle_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc'),
-        fetchTable('customer_complaints', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc')
+        fetchTable('market_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
+        fetchTable('km_monthly_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
+        fetchTable('budget_targets', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
+        fetchTable('category_share', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
+        fetchTable('aba_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
+        fetchTable('opportunity_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
+        fetchTable('fbt_bundle_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
+        fetchTable('customer_complaints', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc')
       ]);
       const get = index => dataSets[index].status === 'fulfilled' ? dataSets[index].value : [];
       const data = { market: get(0), km: get(1), budget: get(2), category: get(3), aba: get(4), opportunity: get(5), fbt: get(6), complaints: get(7) };
