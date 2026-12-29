@@ -20,17 +20,23 @@
     .find(heading => text(heading.textContent) === title)?.closest('.card');
 
   async function fetchTable(table, query) {
-    const all = [];
-    for (let offset = 0; ; offset += 1000) {
+    const loadPage = async offset => {
       const separator = query ? '&' : '';
       const response = await fetch(config.url + '/rest/v1/' + table + '?' + query + separator + 'limit=1000&offset=' + offset, {
         headers: { apikey: config.publishableKey, Authorization: 'Bearer ' + config.publishableKey }
       });
       if (!response.ok) throw new Error(table + ': ' + response.status);
-      const batch = await response.json();
-      all.push(...batch);
-      if (batch.length < 1000) return all;
-    }
+      const rows = await response.json();
+      const range = response.headers.get('content-range') || '';
+      const totalMatch = range.match(/\/(\d+)$/);
+      return { rows, total: totalMatch ? Number(totalMatch[1]) : null };
+    };
+    const first = await loadPage(0);
+    const total = first.total ?? first.rows.length;
+    const offsets = [];
+    for (let offset = 1000; offset < total; offset += 1000) offsets.push(offset);
+    const pages = await Promise.all(offsets.map(loadPage));
+    return [first, ...pages].flatMap(page => page.rows);
   }
 
   async function currentVehicle() {
