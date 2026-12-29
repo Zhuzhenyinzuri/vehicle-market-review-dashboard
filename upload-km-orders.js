@@ -106,50 +106,14 @@
     };
   }
 
-  const byId = id => document.getElementById(id);
-  const orderFile = byId('km-order-file');
-  const result = byId('km-order-result');
-  let request = 0;
-
-  function resetResult() {
-    request++;
-    result.textContent = '';
-  }
-
-  document.addEventListener('change', event => {
-    if (event.target === orderFile || event.target.id === 'file-rates') resetResult();
-  });
-  byId('modules').addEventListener('click', event => {
-    if (event.target.closest('[data-clear="rates"]')) resetResult();
-  });
-
-  byId('km-order-preview').addEventListener('click', async () => {
-    const currentRequest = ++request;
-    const kmInput = byId('file-rates')?.files[0];
-    const orderInput = orderFile.files[0];
-    if (!kmInput || !orderInput) {
-      result.textContent = '请选择 2B 的 KM 内部表和订单明细。';
-      return;
-    }
-
-    result.textContent = '正在核对平台 SKU 和子 ASIN…';
-    try {
-      const [kmBuffer, orderBuffer] = await Promise.all([
-        kmInput.arrayBuffer(),
-        orderInput.arrayBuffer()
-      ]);
-      if (currentRequest !== request) return;
-      const mapping = readKmMapping(XLSX.read(kmBuffer, { raw: true }));
-      const lines = readOrderLines(XLSX.read(orderBuffer, { raw: true }));
-      if (!lines.length) throw new Error('订单表没有商品明细。');
-      const stats = summarizeOrders(lines, mapping);
-      const rate = stats.kmOrders ? (stats.associatedOrders / stats.kmOrders * 100).toFixed(2) + '%' : '暂无结果';
-      result.textContent =
-        `订单明细 ${lines.length} 行 · SKU 匹配 ${stats.matchedSku} 行 · ASIN 匹配 ${stats.matchedAsin} 行 · ` +
-        `未匹配 ${stats.unmatched} 行 · 冲突 ${stats.conflicts} 行 · 缺少订单号 ${stats.missingOrder} 行。\n` +
-        `已匹配订单的 KM 同品牌关联购买率为 ${rate}（${stats.associatedOrders} / ${stats.kmOrders} 笔）。`;
-    } catch (error) {
-      if (currentRequest === request) result.textContent = error.message || '无法读取文件。';
-    }
-  });
+  window.previewKmOrders = async function (kmFile, orderFile) {
+    const [kmBuffer, orderBuffer] = await Promise.all([
+      kmFile.arrayBuffer(),
+      orderFile.arrayBuffer()
+    ]);
+    const mapping = readKmMapping(XLSX.read(kmBuffer, { raw: true }));
+    const lines = readOrderLines(XLSX.read(orderBuffer, { raw: true }));
+    if (!lines.length) throw new Error('订单表没有商品明细。');
+    return { ...summarizeOrders(lines, mapping), totalLines: lines.length };
+  };
 })();
