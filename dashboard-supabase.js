@@ -8,6 +8,7 @@
   const count = value => number(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
   const pct = value => `${(number(value) * 100).toFixed(1)}%`;
   const monthOf = row => text(row?.data_month).slice(0, 7);
+  const escapeHtml = value => text(value).replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
 
   async function fetchAll(table, query) {
     const pageSize = 1000;
@@ -38,14 +39,83 @@
     return grouped;
   }
 
+  function sumRows(rows, field) {
+    return rows.reduce((sum, row) => sum + number(row[field]), 0);
+  }
+
+  function relevantBudgetRows(rows) {
+    const vehicleRows = rows.filter(row => text(row.target_level).toLowerCase() === 'vehicle');
+    return vehicleRows.length ? vehicleRows : rows;
+  }
+
+  function budgetTotals(rows, vehicleId, month, ytd) {
+    const year = month.slice(0, 4);
+    const matched = rows.filter(row => row.vehicle_id === vehicleId && (ytd
+      ? monthOf(row).startsWith(year) && monthOf(row) <= month
+      : monthOf(row) === month));
+    const usable = relevantBudgetRows(matched);
+    return { sales: sumRows(usable, 'sales_budget'), profit: sumRows(usable, 'profit_target') };
+  }
+
+  function rateChange(current, previous) {
+    return previous > 0 ? pct(current / previous - 1) : '—';
+  }
+
+  function renderMarketTable(stats) {
+    const body = document.getElementById('overviewMarketRows');
+    if (!body) return;
+    body.innerHTML = stats.map(({ model, market: m, km: k }) => {
+      const salesShare = m.sales > 0 ? k.sales / m.sales : null;
+      const unitShare = m.units > 0 ? k.units / m.units : null;
+      const status = m.rows || k.rows ? '已接入' : '待补充';
+      return `<tr data-open="${model.id}" data-name="${escapeHtml(model.name).toLowerCase()}"><td><b>${escapeHtml(model.name)}</b></td><td>${m.rows ? money(m.sales) : '待补充'}</td><td>${m.rows ? count(m.units) : '待补充'}</td><td>${k.rows ? money(k.sales) : '待补充'}</td><td>${k.rows ? count(k.units) : '待补充'}</td><td>${salesShare == null ? '待补充' : pct(salesShare)}</td><td>${unitShare == null ? '待补充' : pct(unitShare)}</td><td>${k.units ? money(k.sales / k.units) : '待补充'}</td><td><span class="status">${status}</span></td></tr>`;
+    }).join('');
+  }
+
+  function renderQualityTable(stats, allKm, budgets, month, previousMonth) {
+    const body = document.getElementById('overviewQualityRows');
+    if (!body) return;
+    const year = month.slice(0, 4);
+    body.innerHTML = stats.map(({ model, km: current }) => {
+      const previous = allKm.filter(row => row.vehicle_id === model.id && monthOf(row) === previousMonth);
+      const previousSales = sumRows(previous, 'sales');
+      const previousProfit = sumRows(previous, 'profit');
+      const previousAd = sumRows(previous, 'ad_spend');
+      const previousRefund = sumRows(previous, 'refund_amount');
+      const monthBudget = budgetTotals(budgets, model.id, month, false);
+      const ytdBudget = budgetTotals(budgets, model.id, month, true);
+      const ytdKm = allKm.filter(row => row.vehicle_id === model.id && monthOf(row).startsWith(year) && monthOf(row) <= month);
+      const currentProfitRate = current.sales ? current.profit / current.sales : null;
+      const previousProfitRate = previousSales ? previousProfit / previousSales : 0;
+      const currentAdRate = current.sales ? current.adSpend / current.sales : null;
+      const previousAdRate = previousSales ? previousAd / previousSales : 0;
+      const currentRefundRate = current.sales ? current.refundAmount / current.sales : null;
+      const previousRefundRate = previousSales ? previousRefund / previousSales : 0;
+      const salesCompletion = monthBudget.sales ? pct(current.sales / monthBudget.sales) : '待补充';
+      const salesYtdCompletion = ytdBudget.sales ? pct(sumRows(ytdKm, 'sales') / ytdBudget.sales) : '待补充';
+      const profitCompletion = monthBudget.profit ? pct(current.profit / monthBudget.profit) : '待补充';
+      const profitYtdCompletion = ytdBudget.profit ? pct(sumRows(ytdKm, 'profit') / ytdBudget.profit) : '待补充';
+      const judgment = current.rows ? (currentProfitRate != null && currentProfitRate < 0 ? '利润为负' : '已接入') : '待补充';
+      return `<tr data-open="${model.id}" data-name="${escapeHtml(model.name).toLowerCase()}"><td><b>${escapeHtml(model.name)}</b></td><td>${salesCompletion}</td><td>${salesYtdCompletion}</td><td>${profitCompletion}</td><td>${profitYtdCompletion}</td><td>${currentProfitRate == null ? '待补充' : pct(currentProfitRate)}</td><td>${currentProfitRate == null ? '—' : rateChange(currentProfitRate, previousProfitRate)}</td><td>${currentAdRate == null ? '待补充' : pct(currentAdRate)}</td><td>${currentAdRate == null ? '—' : rateChange(currentAdRate, previousAdRate)}</td><td>${currentRefundRate == null ? '待补充' : pct(currentRefundRate)}</td><td>${currentRefundRate == null ? '—' : rateChange(currentRefundRate, previousRefundRate)}</td><td><span class="status">${judgment}</span></td></tr>`;
+    }).join('');
+  }
+
   async function load() {
-    const [models, market, km] = await Promise.all([
+    const results = await Promise.allSettled([
       fetchAll('vehicle_models', 'select=id,name,brand&is_active=eq.true&order=name'),
       fetchAll('market_data', 'select=vehicle_id,data_month,market_sales,market_units'),
-      fetchAll('km_monthly_data', 'select=vehicle_id,data_month,sales,units,traffic,ad_spend,refund_amount,profit')
+      fetchAll('km_monthly_data', 'select=vehicle_id,data_month,sales,units,traffic,ad_spend,refund_amount,profit'),
+      fetchAll('budget_targets', 'select=vehicle_id,data_month,sales_budget,profit_target,target_level,sku')
     ]);
-    const months = [...new Set([...market, ...km].map(monthOf).filter(Boolean))].sort().reverse();
+    const get = index => results[index].status === 'fulfilled' ? results[index].value : [];
+    const models = get(0);
+    const market = get(1);
+    const km = get(2);
+    const budgets = get(3);
+    const months = [...new Set([...market, ...km, ...budgets].map(monthOf).filter(Boolean))].sort().reverse();
     const month = months[0];
+    if (!month || !models.length) return;
+    const previousMonth = months.find(value => value < month) || '';
     const marketById = aggregate(market, month, { sales: 'market_sales', units: 'market_units', traffic: '', adSpend: '', refundAmount: '', profit: '' });
     const kmById = aggregate(km, month, { sales: 'sales', units: 'units', traffic: 'traffic', adSpend: 'ad_spend', refundAmount: 'refund_amount', profit: 'profit' });
     const stats = models.map(model => ({
@@ -71,26 +141,26 @@
       monthSelect.innerHTML = months.map(value => `<option value="${value}">${value.slice(0, 4)}年${Number(value.slice(5, 7))}月</option>`).join('');
       monthSelect.value = month;
     }
-    const portfolio = document.getElementById('portfolioRows');
-    if (portfolio) {
-      portfolio.innerHTML = stats.map(({ model, market: m, km: k }) => {
-        const share = m.sales ? k.sales / m.sales : null;
-        const judgment = share == null ? '待判断' : share >= 0.3 ? '份额较高' : '继续提升份额';
-        return `<tr data-open="${model.id}" data-name="${text(model.name).toLowerCase()}"><td><b>${text(model.name)}</b></td><td>${money(m.sales)}</td><td>待补充</td><td>${money(k.sales)}</td><td>${share == null ? '待补充' : pct(share)}</td><td>待补充</td><td>待补充</td><td>${k.sales ? '已接入' : '待补充'}</td><td><span class="status">${judgment}</span></td></tr>`;
-      }).join('');
-    }
-    const internal = [...document.querySelectorAll('#kmInternal .metric-card .metric-value')];
-    const firstKm = stats.find(row => row.km.sales > 0)?.km;
-    if (firstKm && internal.length) {
-      [
-        '待补充', '待补充',
-        firstKm.sales ? pct(firstKm.profit / firstKm.sales) : '待补充',
-        firstKm.sales ? pct(firstKm.adSpend / firstKm.sales) : '待补充',
-        firstKm.sales ? pct(firstKm.refundAmount / firstKm.sales) : '待补充'
-      ].forEach((value, index) => { if (internal[index]) internal[index].textContent = value; });
-    }
+    renderMarketTable(stats);
+    renderQualityTable(stats, km, budgets, month, previousMonth);
+
+    const totalTraffic = stats.reduce((sum, row) => sum + row.km.traffic, 0);
+    const totalAdSpend = stats.reduce((sum, row) => sum + row.km.adSpend, 0);
+    const totalRefund = stats.reduce((sum, row) => sum + row.km.refundAmount, 0);
+    const totalProfit = stats.reduce((sum, row) => sum + row.km.profit, 0);
+    const internalValues = [
+      budgets.length ? '已接入' : '待补充',
+      budgets.length ? '已接入' : '待补充',
+      totalKm ? pct(totalProfit / totalKm) : '待补充',
+      totalKm ? pct(totalAdSpend / totalKm) : '待补充',
+      totalKm ? pct(totalRefund / totalKm) : '待补充'
+    ];
+    document.querySelectorAll('#kmInternal .metric-card .metric-value').forEach((element, index) => {
+      if (internalValues[index] !== undefined) element.textContent = internalValues[index];
+    });
+    console.info('[dashboard] overview updated', { month, models: models.length, marketRows: market.length, kmRows: km.length });
   }
 
-  load().catch(error => console.error(error));
-  window.addEventListener('load', () => setTimeout(() => load().catch(console.error), 700));
+  load().catch(error => console.error('[dashboard] overview load failed', error));
+  window.addEventListener('load', () => setTimeout(() => load().catch(error => console.error('[dashboard] overview reload failed', error)), 700));
 })();
