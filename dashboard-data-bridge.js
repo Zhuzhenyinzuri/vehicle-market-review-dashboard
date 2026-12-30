@@ -81,6 +81,39 @@
     };
   }
 
+  function renderBrandTop5(data) {
+    const target = document.getElementById('brandTop5Rows');
+    if (!target) return;
+    const currentRows = rowsAtMonth(data.market, data.month).filter(row => text(row.brand));
+    if (!currentRows.length) {
+      target.innerHTML = '<tr><td colspan="7" class="placeholder">当前月份市场数据未识别到品牌字段</td></tr>';
+      return;
+    }
+    const priorMonth = data.month ? `${Number(data.month.slice(0, 4)) - (data.month.slice(5, 7) === '01' ? 1 : 0)}-${data.month.slice(5, 7) === '01' ? '12' : String(Number(data.month.slice(5, 7)) - 1).padStart(2, '0')}` : '';
+    const priorRows = rowsAtMonth(data.market, priorMonth);
+    const group = rows => {
+      const map = new Map();
+      rows.forEach(row => {
+        const brand = text(row.brand) || '未识别品牌';
+        const item = map.get(brand) || { brand, sales: 0, units: 0 };
+        item.sales += number(row.market_sales);
+        item.units += number(row.market_units);
+        map.set(brand, item);
+      });
+      return map;
+    };
+    const current = [...group(currentRows).values()].sort((a, b) => b.sales - a.sales).slice(0, 5);
+    const prior = group(priorRows);
+    const totalSales = currentRows.reduce((sumValue, row) => sumValue + number(row.market_sales), 0);
+    const totalUnits = currentRows.reduce((sumValue, row) => sumValue + number(row.market_units), 0);
+    target.innerHTML = current.map(item => {
+      const old = prior.get(item.brand);
+      const salesChange = old?.sales > 0 ? percent(item.sales / old.sales - 1) : '—';
+      const unitsChange = old?.units > 0 ? percent(item.units / old.units - 1) : '—';
+      return `<tr><td><b>${escapeHtml(item.brand)}</b></td><td>${money(item.sales)}</td><td>${totalSales ? percent(item.sales / totalSales) : '—'}</td><td>${salesChange}</td><td>${count(item.units)}</td><td>${totalUnits ? percent(item.units / totalUnits) : '—'}</td><td>${unitsChange}</td></tr>`;
+    }).join('');
+  }
+
   function aggregateKm(rows, month) {
     const current = rowsAtMonth(rows, month);
     const ordered = current.slice().sort((a, b) => number(b.sales) - number(a.sales));
@@ -575,6 +608,7 @@
       const coreMonth = latestMonth([data.market, data.km]);
       data.month = coreMonth;
       renderOverview(data);
+      renderBrandTop5(data);
       renderBudget(data);
       renderCategories(data);
       renderSearch(data);
@@ -602,6 +636,7 @@
       state.lastKey = key;
       data.month = month;
       renderOverview(data);
+      renderBrandTop5(data);
       renderBudget(data);
       renderCategories(data);
       renderSearch(data);
