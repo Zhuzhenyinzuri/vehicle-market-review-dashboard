@@ -2,7 +2,7 @@
   const config = window.SUPABASE_CONFIG;
   if (!config) return;
 
-  const state = { loading: false, lastKey: '', timer: null, lastData: null, trendMetric: 'sales', brandPeriod: 'mom', searchPeriod: 'mom', categoryVehicleLevel: '', refundCategory: '' };
+  const state = { loading: false, lastKey: '', timer: null, lastData: null, trendMetric: 'sales', brandPeriod: 'mom', searchPeriod: 'mom', categoryVehicleLevel: '', refundCategory: '', submodelDimension: 'vehicle', submodelPeriod: 'mom' };
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
@@ -411,52 +411,121 @@
 
   function renderSubmodels(data, market, km) {
     const section = [...document.querySelectorAll('#tab-overview .card')]
-      .find(card => text(card.querySelector('h2')?.textContent).includes('子车型 / 年款'));
-    const body = section?.querySelector('tbody');
-    if (!body) return;
-    const marketRows = rowsAtMonth(data.market, data.month).filter(row => row.vehicle_level || row.model_year);
-    const sourceRows = marketRows.length ? marketRows : rowsAtMonth(data.vehicleShare, data.month);
-    if (!sourceRows.length) {
-      body.innerHTML = '<tr><td colspan="13" class="placeholder">当前月份市场表未识别到二级/三级车型或年款字段</td></tr>';
+      .find(card => text(card.querySelector('h2')?.textContent).includes('子车型'));
+    if (!section) return;
+    if (!document.getElementById('submodel-analysis-style')) {
+      const style = document.createElement('style');
+      style.id = 'submodel-analysis-style';
+      style.textContent = `
+        .submodel-analysis .head{margin-bottom:14px}.submodel-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+        .submodel-summary{margin:0 0 12px;border-left:0;border:1px solid #c8dcf6;background:#eef6ff;font-size:15px}
+        .submodel-grid{display:grid;grid-template-columns:1.2fr .8fr;gap:14px;margin-bottom:14px}.submodel-mini{border:1px solid var(--line);border-radius:10px;padding:13px;background:#fbfdff}
+        .submodel-mini h3{margin:0 0 10px;font-size:14px;color:#173f73}.submodel-bar-row{display:grid;grid-template-columns:minmax(150px,1.1fr) 1fr 115px;gap:10px;align-items:center;margin:10px 0}
+        .submodel-bar-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.submodel-bar-track{height:13px;background:#eaf0f6;border-radius:99px;overflow:hidden}.submodel-bar-fill{height:100%;background:linear-gradient(90deg,#9fb8ee,#3267d6);border-radius:99px}.submodel-bar-value{text-align:right;color:#40536b;font-size:12px;font-weight:700}
+        .submodel-insight{padding:11px 12px;border-left:4px solid #0b946d;background:#f1fbf7;color:#40536b;line-height:1.6}.submodel-insight.watch{border-left-color:#b87510;background:#fff9ee}.submodel-insight.risk{border-left-color:#d14343;background:#fff5f5}
+        .submodel-analysis .table{min-width:1180px}.submodel-analysis .table th,.submodel-analysis .table td{text-align:center}.submodel-analysis .table th:first-child,.submodel-analysis .table td:first-child{text-align:left}.submodel-method{margin-top:9px;color:var(--muted);font-size:11px}
+        @media(max-width:1050px){.submodel-grid{grid-template-columns:1fr}}@media(max-width:720px){.submodel-bar-row{grid-template-columns:95px 1fr 80px}.submodel-controls .segmented{width:100%;overflow:auto}}
+      `;
+      document.head.appendChild(style);
+    }
+    if (!section.dataset.submodelEnhanced) {
+      section.classList.add('submodel-analysis');
+      section.innerHTML = `<div class="head"><div><h2>3. 子车型与细分市场表现</h2><div class="note">按子车型、产品类型、价格段和适配车型拆解市场规模、KM份额与增长方向</div></div><div class="submodel-controls"><div class="segmented" id="submodelDimension"><button class="active" data-submodel-dimension="vehicle">子车型 / 年款</button><button data-submodel-dimension="product">产品类型</button><button data-submodel-dimension="price">价格段</button><button data-submodel-dimension="fitment">适配车型</button></div><div class="segmented" id="submodelPeriod"><button class="active" data-submodel-period="mom">环比</button><button data-submodel-period="yoy">同比</button></div></div></div><div id="submodelSummary" class="conclusion submodel-summary">待补充</div><div class="submodel-grid"><div class="submodel-mini"><h3>市场销售额结构</h3><div id="submodelBars"></div></div><div class="submodel-mini"><h3>维度判断</h3><div id="submodelInsight" class="submodel-insight">待补充</div></div></div><div class="tablewrap"><table id="submodelTable" class="table"><thead><tr><th>分析维度</th><th>市场销售额</th><th>市场销量</th><th data-submodel-period-heading="market">环比</th><th>KM销售额</th><th data-submodel-period-heading="km">环比</th><th>KM销售额市占</th><th>市占变化</th><th>KM销量</th><th>KM销量市占</th><th>KM覆盖品类数</th><th>经营判断</th></tr></thead><tbody id="submodelRows"></tbody></table></div><div class="submodel-method">市场增长和 KM 增长按当前月份与对比月份计算。市占 = KM销售额 ÷ 市场销售额。绿色表示指标变好，红色表示指标变差，缺少对比月份时显示“—”。</div>`;
+      section.dataset.submodelEnhanced = '1';
+      section.querySelectorAll('[data-submodel-dimension]').forEach(button => button.addEventListener('click', () => {
+        state.submodelDimension = button.dataset.submodelDimension || 'vehicle';
+        section.querySelectorAll('[data-submodel-dimension]').forEach(item => item.classList.toggle('active', item === button));
+        if (state.lastData) renderSubmodels(state.lastData, aggregateMarket(state.lastData.market, state.lastData.month), aggregateKm(state.lastData.km, state.lastData.month));
+      }));
+      section.querySelectorAll('[data-submodel-period]').forEach(button => button.addEventListener('click', () => {
+        state.submodelPeriod = button.dataset.submodelPeriod || 'mom';
+        section.querySelectorAll('[data-submodel-period]').forEach(item => item.classList.toggle('active', item === button));
+        if (state.lastData) renderSubmodels(state.lastData, aggregateMarket(state.lastData.market, state.lastData.month), aggregateKm(state.lastData.km, state.lastData.month));
+      }));
+    }
+    const definitions = {
+      vehicle: { label: '子车型 / 年款', fields: ['vehicle_level', 'model_year'], fallback: true },
+      product: { label: '产品类型', fields: ['product_type', 'product_type_name', 'product_type_level', 'style', 'style_name'] },
+      price: { label: '价格段', fields: ['price_band', 'price_range', 'price_segment'] },
+      fitment: { label: '适配车型', fields: ['fitment_vehicle', 'compatible_vehicle', 'compatibility_model', 'vehicle_fitment', 'fitment'] }
+    };
+    const definition = definitions[state.submodelDimension] || definitions.vehicle;
+    const fieldValue = (row, fields) => fields.map(field => text(row?.[field])).find(Boolean) || '';
+    const keyOf = row => {
+      if (state.submodelDimension === 'vehicle') return [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ');
+      return fieldValue(row, definition.fields);
+    };
+    const currentRows = rowsAtMonth(data.market, data.month);
+    const sourceRows = state.submodelDimension === 'vehicle' && !currentRows.some(row => keyOf(row))
+      ? rowsAtMonth(data.vehicleShare, data.month)
+      : currentRows;
+    const usableRows = sourceRows.filter(row => keyOf(row));
+    const summary = document.getElementById('submodelSummary');
+    const body = document.getElementById('submodelRows');
+    const bars = document.getElementById('submodelBars');
+    const insight = document.getElementById('submodelInsight');
+    if (!body || !summary || !bars || !insight) return;
+    if (!usableRows.length) {
+      const fieldHint = definition.fields.join('、');
+      summary.innerHTML = `<b>${escapeHtml(definition.label)}</b>当前月份没有可用数据。请在市场数据上传中提供字段：${escapeHtml(fieldHint)}。`;
+      bars.innerHTML = '<div class="placeholder">暂无该维度结构数据</div>';
+      insight.className = 'submodel-insight watch';
+      insight.textContent = '该维度尚未接入，页面保留空态，不使用其他字段替代。';
+      body.innerHTML = `<tr><td colspan="12" class="placeholder">暂无${escapeHtml(definition.label)}数据</td></tr>`;
       return;
     }
-    const groupKey = row => [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ') || '未分类';
-    const buildMap = rows => {
-      const map = new Map();
+    const compareMonthValue = compareMonth(data.month, state.submodelPeriod);
+    const aggregateGroups = rows => {
+      const groups = new Map();
       rows.forEach(row => {
-        const key = groupKey(row);
-        const current = map.get(key) || { market_sales: 0, market_units: 0, km_sales: 0, km_units: 0 };
-        current.market_sales += number(row.market_sales);
-        current.market_units += number(row.market_units);
-        current.km_sales += number(row.km_sales);
-        current.km_units += number(row.km_units);
-        map.set(key, current);
+        const name = keyOf(row);
+        if (!name) return;
+        const item = groups.get(name) || { name, market_sales: 0, market_units: 0, km_sales: 0, km_units: 0, rows: [] };
+        item.market_sales += number(row.market_sales); item.market_units += number(row.market_units);
+        item.km_sales += number(row.km_sales); item.km_units += number(row.km_units); item.rows.push(row);
+        groups.set(name, item);
       });
-      return map;
+      return groups;
     };
-    const priorMonth = previousMonth(data.month);
-    const yoyMonth = data.month ? `${Number(data.month.slice(0, 4)) - 1}-${data.month.slice(5, 7)}` : '';
-    const priorByGroup = buildMap(rowsAtMonth(data.market, priorMonth).filter(row => row.vehicle_level || row.model_year));
-    const yoyByGroup = buildMap(rowsAtMonth(data.market, yoyMonth).filter(row => row.vehicle_level || row.model_year));
-    const groups = buildMap(sourceRows);
-    body.innerHTML = [...groups.entries()]
-      .map(([name, row]) => ({ name, ...row }))
-      .sort((a, b) => b.market_sales - a.market_sales)
-      .slice(0, 20)
-      .map(row => {
-        const prior = priorByGroup.get(row.name);
-        const yoy = yoyByGroup.get(row.name);
-        const marketMom = prior?.market_sales > 0 && row.market_sales > 0 ? percent(row.market_sales / prior.market_sales - 1) : '—';
-        const marketYoy = yoy?.market_sales > 0 && row.market_sales > 0 ? percent(row.market_sales / yoy.market_sales - 1) : '—';
-        const kmMom = prior?.km_sales > 0 && row.km_sales > 0 ? percent(row.km_sales / prior.km_sales - 1) : '—';
-        const currentShare = row.market_sales > 0 ? row.km_sales / row.market_sales : null;
-        const priorShare = prior?.market_sales > 0 ? prior.km_sales / prior.market_sales : null;
-        const shareMom = currentShare != null && priorShare != null ? percent(currentShare - priorShare) : '—';
-        const unitsShare = row.market_units > 0 ? row.km_units / row.market_units : null;
-        const groupedRows = sourceRows.filter(item => groupKey(item) === row.name && number(item.km_sales) > 0);
-        const coverageCategories = uniqueCount(groupedRows, 'category_name') || uniqueCount(groupedRows, 'category_level');
-        return `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>${marketMom}</td><td>${marketYoy}</td><td>${money(row.km_sales)}</td><td>${kmMom}</td><td>${currentShare != null ? percent(currentShare) : '待补充'}</td><td>${shareMom}</td><td>${count(row.market_units)}</td><td>${count(row.km_units)}</td><td>${unitsShare != null ? percent(unitsShare) : '待补充'}</td><td>${coverageCategories ? count(coverageCategories) : '0'}</td><td><span class="status">已接入</span></td></tr>`;
-      }).join('');
+    const groups = [...aggregateGroups(usableRows).values()].sort((a, b) => b.market_sales - a.market_sales).slice(0, 30);
+    const compareRows = rowsAtMonth(data.market, compareMonthValue).filter(row => keyOf(row));
+    const compareGroups = aggregateGroups(compareRows);
+    const totalMarketSales = sum(usableRows, 'market_sales');
+    const top = groups[0];
+    const topShare = totalMarketSales > 0 ? top.market_sales / totalMarketSales : 0;
+    const topKmShare = top.market_sales > 0 ? top.km_sales / top.market_sales : null;
+    summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} · ${escapeHtml(definition.label)}：</b>共 ${count(groups.length)} 个分组。销售额最大的分组为 <strong>${escapeHtml(top.name)}</strong>，市场销售额 <strong>${money(top.market_sales)}</strong>，结构占比 <strong>${percent(topShare)}</strong>${topKmShare == null ? '' : `，KM销售额市占 <strong>${percent(topKmShare)}</strong>`}。`;
+    const maxSales = Math.max(...groups.slice(0, 8).map(row => row.market_sales), 1);
+    bars.innerHTML = groups.slice(0, 8).map(row => `<div class="submodel-bar-row"><div class="submodel-bar-label" title="${escapeHtml(row.name)}">${escapeHtml(row.name)}</div><div class="submodel-bar-track"><div class="submodel-bar-fill" style="width:${Math.max(2, row.market_sales / maxSales * 100).toFixed(1)}%"></div></div><div class="submodel-bar-value">${money(row.market_sales)} · ${totalMarketSales ? percent(row.market_sales / totalMarketSales) : '—'}</div></div>`).join('');
+    const growthValue = (current, previous) => previous > 0 ? current / previous - 1 : null;
+    const growthHtml = value => value == null ? '<span>—</span>' : `<span class="${value >= 0 ? 'positive' : 'negative'}">${value >= 0 ? '+' : ''}${(value * 100).toFixed(1)}%</span>`;
+    const pointHtml = value => value == null ? '<span>—</span>' : `<span class="${value >= 0 ? 'positive' : 'negative'}">${value >= 0 ? '+' : ''}${(value * 100).toFixed(1)}个百分点</span>`;
+    const judgement = (marketGrowth, shareDelta) => {
+      if (marketGrowth == null) return { text: '缺少对比月份', cls: 'watch' };
+      if (marketGrowth >= 0.05 && (shareDelta == null || shareDelta < 0)) return { text: '扩张机会', cls: 'positive' };
+      if (marketGrowth >= 0.05 && shareDelta >= 0) return { text: '增长领先', cls: 'positive' };
+      if (marketGrowth <= -0.05 && shareDelta != null && shareDelta < 0) return { text: '重点风险', cls: 'negative' };
+      if (marketGrowth <= -0.05) return { text: '守住份额', cls: 'watch' };
+      return { text: '稳定观察', cls: 'watch' };
+    };
+    let topJudgement = { text: '稳定观察', cls: 'watch' };
+    body.innerHTML = groups.map(row => {
+      const prior = compareGroups.get(row.name);
+      const marketGrowth = growthValue(row.market_sales, prior?.market_sales || 0);
+      const kmGrowth = growthValue(row.km_sales, prior?.km_sales || 0);
+      const currentShare = row.market_sales > 0 ? row.km_sales / row.market_sales : null;
+      const priorShare = prior?.market_sales > 0 ? prior.km_sales / prior.market_sales : null;
+      const shareDelta = currentShare != null && priorShare != null ? currentShare - priorShare : null;
+      const unitShare = row.market_units > 0 ? row.km_units / row.market_units : null;
+      const coverage = uniqueCount(row.rows, 'category_name') || uniqueCount(row.rows, 'category_level');
+      const result = judgement(marketGrowth, shareDelta);
+      if (row.name === top.name) topJudgement = result;
+      return `<tr><td><b>${escapeHtml(row.name)}</b></td><td>${money(row.market_sales)}</td><td>${count(row.market_units)}</td><td>${growthHtml(marketGrowth)}</td><td>${money(row.km_sales)}</td><td>${growthHtml(kmGrowth)}</td><td>${currentShare == null ? '待补充' : percent(currentShare)}</td><td>${pointHtml(shareDelta)}</td><td>${count(row.km_units)}</td><td>${unitShare == null ? '待补充' : percent(unitShare)}</td><td>${coverage ? count(coverage) : '0'}</td><td><span class="status ${result.cls === 'positive' ? 'positive' : result.cls === 'negative' ? 'negative' : ''}">${result.text}</span></td></tr>`;
+    }).join('');
+    insight.className = `submodel-insight ${topJudgement.cls === 'negative' ? 'risk' : topJudgement.cls === 'watch' ? 'watch' : ''}`;
+    const periodText = state.submodelPeriod === 'yoy' ? '同比' : '环比';
+    insight.innerHTML = `<b>${escapeHtml(top.name)}</b> 当前判断为 <strong>${escapeHtml(topJudgement.text)}</strong>。${periodText}对比依据为市场销售额增长和 KM 销售额市占变化。${topJudgement.text === '扩张机会' ? '建议优先评估产品覆盖、广告投入和 Listing 承接。' : topJudgement.text === '重点风险' ? '建议优先拆解竞品抢占、价格变化和库存影响。' : '建议结合品类覆盖和经营质量持续观察。'}`;
+    section.querySelectorAll('[data-submodel-period-heading]').forEach(element => { element.textContent = periodText; });
   }
 
   function renderBudget(data) {
