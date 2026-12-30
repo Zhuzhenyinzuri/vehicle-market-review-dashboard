@@ -280,6 +280,26 @@
       target.innerHTML = '<tr><td colspan="9" class="placeholder">当前月份市场表未识别到三级品类字段</td></tr>';
       return;
     }
+    const priorMonth = data.month ? `${Number(data.month.slice(0, 4)) - 1}-${data.month.slice(5, 7)}` : '';
+    const priorMarketRows = rowsAtMonth(data.market, priorMonth).filter(row => row.category_name);
+    const priorRows = priorMarketRows.length
+      ? priorMarketRows
+      : rowsAtMonth(data.category, priorMonth).filter(row => row.category_name);
+    const priorByCategory = new Map();
+    priorRows.forEach(row => {
+      const key = text(row.category_name) || '未分类';
+      const current = priorByCategory.get(key) || {
+        market_sales: 0,
+        km_sales: 0,
+        km_data_rows: 0
+      };
+      current.market_sales += number(row.market_sales);
+      current.km_sales += number(row.km_sales);
+      if (row.km_sales !== undefined && row.km_sales !== null && text(row.km_sales) !== '') {
+        current.km_data_rows += 1;
+      }
+      priorByCategory.set(key, current);
+    });
     const groups = new Map();
     rows.forEach(row => {
       const key = text(row.category_name) || '未分类';
@@ -290,7 +310,20 @@
       groups.set(key, current);
     });
     target.innerHTML = [...groups.values()].sort((a, b) => b.km_sales - a.km_sales).slice(0, 30)
-      .map(row => `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>—</td><td>${money(row.km_sales)}</td><td>${row.market_sales ? percent(row.km_sales / row.market_sales) : '待补充'}</td><td>—</td><td>${count(row.km_units)}</td><td>待补充</td><td><span class="status">已接入</span></td></tr>`).join('');
+      .map(row => {
+        const prior = priorByCategory.get(row.name);
+        const marketYoy = prior?.market_sales > 0
+          ? percent(row.market_sales / prior.market_sales - 1)
+          : '—';
+        const currentShare = row.market_sales > 0 ? row.km_sales / row.market_sales : null;
+        const priorShare = prior?.market_sales > 0 && prior.km_data_rows > 0
+          ? prior.km_sales / prior.market_sales
+          : null;
+        const shareYoy = currentShare != null && priorShare != null
+          ? percent(currentShare - priorShare)
+          : '—';
+        return `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>${marketYoy}</td><td>${money(row.km_sales)}</td><td>${currentShare != null ? percent(currentShare) : '待补充'}</td><td>${shareYoy}</td><td>${count(row.km_units)}</td><td>待补充</td><td><span class="status">已接入</span></td></tr>`;
+      }).join('');
   }
 
   function renderSearch(data) {
