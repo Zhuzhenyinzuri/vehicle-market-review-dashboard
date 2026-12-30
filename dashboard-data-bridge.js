@@ -308,7 +308,8 @@
       current.km_sales += number(row.km_sales);
       current.km_ad_spend += number(row.km_ad_spend);
       current.km_refund_amount += number(row.km_refund_amount);
-      current.km_profit += number(row.km_profit);`r`n      current.km_net_sales += number(row.km_net_sales);
+      current.km_profit += number(row.km_profit);
+      current.km_net_sales += number(row.km_net_sales);
       current.km_units += number(row.km_units);
       if (text(row.asin) && number(row.km_sales) > 0) current.asinRows.push(row.asin);
       groups.set(key, current);
