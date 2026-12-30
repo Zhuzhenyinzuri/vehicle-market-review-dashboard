@@ -201,18 +201,48 @@
       body.innerHTML = '<tr><td colspan="8" class="placeholder">当前月份市场表未识别到二级/三级车型或年款字段</td></tr>';
       return;
     }
+    const groupKey = row => [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ') || '未分类';
+    const priorMonth = data.month ? `${Number(data.month.slice(0, 4)) - 1}-${data.month.slice(5, 7)}` : '';
+    const priorMarketRows = rowsAtMonth(data.market, priorMonth).filter(row => row.vehicle_level || row.model_year);
+    const priorByGroup = new Map();
+    priorMarketRows.forEach(row => {
+      const key = groupKey(row);
+      const current = priorByGroup.get(key) || { market_sales: 0, km_sales: 0 };
+      current.market_sales += number(row.market_sales);
+      current.km_sales += number(row.km_sales);
+      priorByGroup.set(key, current);
+    });
     const groups = new Map();
     sourceRows.forEach(row => {
-      const key = [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ') || '未分类';
-      const current = groups.get(key) || { name: key, market_sales: 0, market_units: 0, km_sales: 0, km_units: 0 };
+      const key = groupKey(row);
+      const current = groups.get(key) || { name: key, market_sales: 0, market_units: 0, km_sales: 0, km_units: 0, rows: [] };
       current.market_sales += number(row.market_sales);
       current.market_units += number(row.market_units);
       current.km_sales += number(row.km_sales);
       current.km_units += number(row.km_units);
+      current.rows.push(row);
       groups.set(key, current);
     });
     body.innerHTML = [...groups.values()].sort((a, b) => b.market_sales - a.market_sales).slice(0, 20)
-      .map(row => `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>—</td><td>${money(row.km_sales)}</td><td>${row.market_sales ? percent(row.km_sales / row.market_sales) : '待补充'}</td><td>—</td><td>—</td><td><span class="status">已接入</span></td></tr>`).join('');
+      .map(row => {
+        const prior = priorByGroup.get(row.name);
+        const marketYoy = prior?.market_sales > 0 && row.market_sales > 0
+          ? percent(row.market_sales / prior.market_sales - 1)
+          : '—';
+        const currentShare = row.market_sales > 0 ? row.km_sales / row.market_sales : null;
+        const priorShare = prior?.market_sales > 0 ? prior.km_sales / prior.market_sales : null;
+        const shareYoy = currentShare != null && priorShare != null
+          ? percent(currentShare - priorShare)
+          : '—';
+        const coverageCategories = uniqueCount(
+          row.rows.filter(item => number(item.km_sales) > 0),
+          'category_name'
+        ) || uniqueCount(
+          row.rows.filter(item => number(item.km_sales) > 0),
+          'category_level'
+        );
+        return `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>${marketYoy}</td><td>${money(row.km_sales)}</td><td>${currentShare != null ? percent(currentShare) : '待补充'}</td><td>${shareYoy}</td><td>${coverageCategories ? count(coverageCategories) : '0'}</td><td><span class="status">已接入</span></td></tr>`;
+      }).join('');
   }
 
   function renderBudget(data) {
