@@ -340,16 +340,35 @@
 
   function renderSearch(data) {
     const opportunities = rowsAtMonth(data.opportunity, data.month);
-    const aba = rowsAtMonth(data.aba, data.month);
-    const rows = opportunities.length ? opportunities : aba;
+    const abaRows = rowsAtMonth(data.aba, data.month);
     const km = aggregateKm(data.km, data.month);
+    const formatShare = value => {
+      if (value === null || value === undefined || value === '') return '—';
+      const raw = number(value);
+      return (Math.abs(raw) <= 1 ? raw * 100 : raw).toFixed(1) + '%';
+    };
+    const dedupeByKeyword = rows => {
+      const grouped = new Map();
+      rows.forEach(row => {
+        const key = text(row.keyword).toLowerCase();
+        if (!key) return;
+        const existing = grouped.get(key);
+        if (!existing || (!text(existing.asin_1) && text(row.asin_1))) grouped.set(key, row);
+      });
+      return [...grouped.values()];
+    };
+    const aba = dedupeByKeyword(abaRows).sort((a, b) => {
+      const aRank = number(a.search_frequency_rank) || Number.MAX_SAFE_INTEGER;
+      const bRank = number(b.search_frequency_rank) || Number.MAX_SAFE_INTEGER;
+      return aRank - bRank;
+    });
+    const opportunityRows = dedupeByKeyword(opportunities).sort((a, b) => number(b.search_volume) - number(a.search_volume));
     let summary = document.getElementById('trafficSummary');
     if (!summary) {
       summary = document.createElement('div');
       summary.id = 'trafficSummary';
       summary.className = 'kpis section';
-      const panel = document.getElementById('tab-search');
-      panel?.prepend(summary);
+      document.getElementById('tab-search')?.prepend(summary);
     }
     const cvr = km.traffic ? km.units / km.traffic : null;
     summary.innerHTML = [
@@ -358,32 +377,60 @@
       ['广告花费', money(km.adSpend)],
       ['广告费率', km.sales ? percent(km.adSpend / km.sales) : '待补充']
     ].map(([label, value]) => `<div class="card kpi"><div class="label">${label}</div><div class="value">${value}</div></div>`).join('');
-    if (!rows.length) return;
+
     const keywordGrid = document.querySelectorAll('#tab-search .keyword-grid .small .placeholder');
-    const keywordCount = new Set(rows.map(row => text(row.keyword)).filter(Boolean)).size;
-    const searchVolume = rows.reduce((total, row) => total + number(row.search_volume), 0);
-    const growthCount = opportunities.filter(row => number(row.search_volume_growth) > 0).length;
-    [count(keywordCount), count(searchVolume), count(growthCount), count(rows.filter(row => !text(row.opportunity_level)).length)]
+    const keywordCount = new Set(opportunityRows.map(row => text(row.keyword)).filter(Boolean)).size;
+    const searchVolume = opportunityRows.reduce((total, row) => total + number(row.search_volume), 0);
+    const growthCount = opportunityRows.filter(row => number(row.search_volume_growth) > 0).length;
+    [count(keywordCount), count(searchVolume), count(growthCount), count(opportunityRows.filter(row => !text(row.opportunity_level)).length)]
       .forEach((value, index) => { if (keywordGrid[index]) keywordGrid[index].textContent = value; });
-    const table = document.querySelector('#tab-search table.table');
-    const body = table?.tBodies[0];
-    if (!body) return;
-    body.innerHTML = rows.slice().sort((a, b) => number(b.search_volume) - number(a.search_volume)).slice(0, 40)
-      .map(row => `<tr><td>${escapeHtml(row.keyword)}</td><td>${count(row.search_volume || row.search_frequency_rank)}</td><td>${escapeHtml(row.trend_90d || row.trend_180d || '—')}</td><td>—</td><td>—</td><td>${row.click_share == null ? '—' : percent(row.click_share)}</td><td>${row.conversion_share == null ? '—' : percent(row.conversion_share)}</td><td>待补充</td><td>${escapeHtml(row.opportunity_level || '待判断')}</td></tr>`).join('');
-  }
 
-  function renderOpportunity(data) {
-    const rows = rowsAtMonth(data.opportunity, data.month);
-    const target = document.getElementById('detectorRows');
-    if (!target) return;
-    if (!rows.length) {
-      target.innerHTML = '<tr><td colspan="8" class="placeholder">未上传 5B 商机探测器数据</td></tr>';
-      return;
+    const tables = document.querySelectorAll('#tab-search table.table');
+    const top3Body = tables[0]?.tBodies[0];
+    if (top3Body) {
+      top3Body.innerHTML = aba.length ? aba.slice(0, 40).map(row => {
+        const products = [1, 2, 3].map(index => ({
+          asin: text(row[`asin_${index}`]),
+          title: text(row[`title_${index}`]),
+          click: row[`click_share_${index}`],
+          conversion: row[`conversion_share_${index}`],
+          brand: text(row[`brand_${index}`])
+        }));
+        const kmSlots = products.filter(product => /kemimoto/i.test(`${product.brand} ${product.title}`)).length;
+        const productCell = product => product.asin || product.title
+          ? `<div class="item"><b>${escapeHtml(product.title || product.brand || '商品')}</b><span>ASIN：${escapeHtml(product.asin || '—')}　点击：${formatShare(product.click)}　转化：${formatShare(product.conversion)}</span></div>`
+          : '<span class="placeholder">待补充</span>';
+        const totalClick = products.reduce((sumValue, product) => sumValue + (Math.abs(number(product.click)) <= 1 ? number(product.click) * 100 : number(product.click)), 0);
+        const totalConversion = products.reduce((sumValue, product) => sumValue + (Math.abs(number(product.conversion)) <= 1 ? number(product.conversion) * 100 : number(product.conversion)), 0);
+        const rank = number(row.search_frequency_rank) || number(row.search_volume);
+        return `<tr><td><b>${escapeHtml(row.keyword)}</b><br><span class="note">KM占Top3 ${kmSlots}个坑位</span></td><td>${rank ? count(rank) : '—'}</td><td>${escapeHtml(row.trend_90d || row.trend_180d || '—')}</td><td>—</td><td>${totalClick ? totalClick.toFixed(1) + '%' : '—'}</td><td>${totalConversion ? totalConversion.toFixed(1) + '%' : '—'}</td><td>${productCell(products[0])}</td><td>${productCell(products[1])}</td><td>${productCell(products[2])}</td></tr>`;
+      }).join('') : '<tr><td colspan="9" class="placeholder">当前月份未上传 ABA 搜索结果与 Top3 商品位数据</td></tr>';
     }
-    target.innerHTML = rows.slice().sort((a, b) => number(b.search_volume) - number(a.search_volume)).slice(0, 60)
-      .map(row => `<tr><td>${escapeHtml(document.getElementById('vehicleTitle')?.textContent || '')}</td><td>${escapeHtml(row.vehicle_level || '未分类')}</td><td>${escapeHtml(row.keyword)}</td><td>${count(row.search_volume)}</td><td>${escapeHtml(row.trend_90d || '—')}</td><td>${escapeHtml(row.trend_180d || '—')}</td><td>${row.keyword_type === '品牌词' ? '是' : '否'}</td><td>${escapeHtml(row.opportunity_level || '待判断')}</td></tr>`).join('');
-  }
 
+    const keywordBody = tables[1]?.tBodies[0];
+    if (keywordBody) {
+      keywordBody.innerHTML = opportunityRows.length ? opportunityRows.slice(0, 40).map(row => {
+        const volume = number(row.search_volume);
+        const trend = row.search_volume_growth == null ? (row.trend_90d || row.trend_180d || '—') : percent(row.search_volume_growth);
+        return `<tr><td>${escapeHtml(row.keyword)}</td><td>${count(volume)}</td><td>${escapeHtml(trend)}</td><td>—</td><td>—</td><td>${row.click_share == null ? '—' : formatShare(row.click_share)}</td><td>${row.conversion_share == null ? '—' : formatShare(row.conversion_share)}</td><td>待映射</td><td><span class="status">${escapeHtml(row.opportunity_level || (number(row.search_volume_growth) > 0 ? '增长机会' : '待判断'))}</span></td></tr>`;
+      }).join('') : '<tr><td colspan="9" class="placeholder">当前月份未上传商机探测数据</td></tr>';
+    }
+  }
+  function renderOpportunity(data) {
+    const rows = rowsAtMonth(data.opportunity, data.month)
+      .slice()
+      .sort((a, b) => number(b.search_volume) - number(a.search_volume));
+    const renderRows = target => {
+      if (!target) return;
+      if (!rows.length) {
+        target.innerHTML = '<tr><td colspan="8" class="placeholder">未上传商机探测数据</td></tr>';
+        return;
+      }
+      target.innerHTML = rows.slice(0, 60).map(row => `<tr><td>${escapeHtml(row.vehicle_level || '未分类')}</td><td>${escapeHtml(row.keyword)}</td><td>${count(row.search_volume)}</td><td>${row.search_volume_growth == null ? escapeHtml(row.trend_90d || '—') : percent(row.search_volume_growth)}</td><td>${escapeHtml(row.trend_180d || '—')}</td><td>${row.keyword_type === '品牌词' ? '是' : '否'}</td><td>${escapeHtml(row.opportunity_level || (number(row.search_volume_growth) > 0 ? '增长机会' : '待判断'))}</td></tr>`).join('');
+    };
+    renderRows(document.getElementById('detectorRows'));
+    renderRows(document.getElementById('detailOpportunityRows'));
+  }
   function renderFbt(data) {
     const rows = rowsAtMonth(data.fbt, data.month).filter(row => text(row.record_type) !== 'FBT年度目标');
     if (!rows.length) return;
@@ -576,3 +623,5 @@
   window.addEventListener('load', () => { schedule(); setTimeout(schedule, 1200); });
   schedule();
 })();
+
+
