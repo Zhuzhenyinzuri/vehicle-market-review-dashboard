@@ -132,9 +132,13 @@
       market.units ? money(market.sales / market.units) : '待补充',
       km.units ? money(km.sales / km.units) : '待补充'
     ];
-    document.querySelectorAll('#tab-overview .compare .placeholder').forEach((element, index) => {
+    const compareCells = document.querySelectorAll('#tab-overview .compare .placeholder');
+    compareCells.forEach((element, index) => {
       if (compare[index] !== undefined) element.textContent = compare[index];
     });
+    // 页面初始化脚本在部分旧版本中会遗留一个没有对应维度标签的占位格。
+    // 清掉多余格，避免经营总览底部继续显示孤立的“待补充”。
+    [...compareCells].slice(compare.length).forEach(element => element.remove());
 
     const conclusions = document.querySelectorAll('#tab-overview .conclusion');
     const shareText = salesShare == null ? '份额待补充' : salesShare > 1 ? 'KM销售汇总超过市场汇总，请复核2B文件是否包含合计行或跨月份数据' : `KM销售额市占 ${percent(salesShare)}`;
@@ -168,7 +172,9 @@
     const points = (series, yFn) => series.map((value, index) => `${x(index).toFixed(1)},${yFn(value).toFixed(1)}`).join(' ');
     const labels = months.map((month, index) => `<text class="chart-label" x="${x(index).toFixed(1)}" y="263" text-anchor="middle">${month.slice(5)}</text>`).join('');
     const grids = [60, 105, 150, 195].map(gridY => `<line class="chart-grid" x1="58" y1="${gridY}" x2="730" y2="${gridY}"/>`).join('');
-    shell.querySelector('svg').innerHTML = `<line class="chart-axis" x1="58" y1="24" x2="58" y2="242"/><line class="chart-axis" x1="58" y1="242" x2="730" y2="242"/>${grids}${labels}<polyline points="${points(marketSeries, y)}" fill="none" stroke="#9fb8ee" stroke-width="2.5"/><polyline points="${points(kmSeries, y)}" fill="none" stroke="#3267d6" stroke-width="2.5"/><polyline points="${points(shareSeries, shareY)}" fill="none" stroke="#0b946d" stroke-width="2.5"/>`;
+    const svg = shell.querySelector('svg');
+    svg.setAttribute('aria-label', `12个月市场与KM趋势图，已接入${months.length}个月数据`);
+    svg.innerHTML = `<line class="chart-axis" x1="58" y1="24" x2="58" y2="242"/><line class="chart-axis" x1="58" y1="242" x2="730" y2="242"/>${grids}${labels}<polyline points="${points(marketSeries, y)}" fill="none" stroke="#9fb8ee" stroke-width="2.5"/><polyline points="${points(kmSeries, y)}" fill="none" stroke="#3267d6" stroke-width="2.5"/><polyline points="${points(shareSeries, shareY)}" fill="none" stroke="#0b946d" stroke-width="2.5"/>`;
     if (empty) empty.remove();
   }
 
