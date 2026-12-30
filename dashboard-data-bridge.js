@@ -417,9 +417,12 @@
     }
   }
   function renderOpportunity(data) {
-    const rows = rowsAtMonth(data.opportunity, data.month)
-      .slice()
-      .sort((a, b) => number(b.search_volume) - number(a.search_volume));
+    const grouped = new Map();
+    rowsAtMonth(data.opportunity, data.month).forEach(row => {
+      const key = `${text(row.vehicle_level).toLowerCase()}|${text(row.keyword).toLowerCase()}`;
+      if (key !== '|') grouped.set(key, row);
+    });
+    const rows = [...grouped.values()].sort((a, b) => number(b.search_volume) - number(a.search_volume));
     const renderRows = target => {
       if (!target) return;
       if (!rows.length) {
