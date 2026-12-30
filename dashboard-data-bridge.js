@@ -27,6 +27,7 @@
 
   async function fetchTable(table, query) {
     const pageSize = 1000;
+    const maxRows = 20000;
     const loadPage = async offset => {
       const separator = query ? '&' : '';
       const response = await fetch(config.url + '/rest/v1/' + table + '?' + query + separator + 'limit=' + pageSize + '&offset=' + offset, {
@@ -46,12 +47,12 @@
     const pages = [];
     if (first.total != null) {
       const offsets = [];
-      for (let offset = pageSize; offset < first.total; offset += pageSize) offsets.push(offset);
+      for (let offset = pageSize; offset < Math.min(first.total, maxRows); offset += pageSize) offsets.push(offset);
       pages.push(...await Promise.all(offsets.map(loadPage)));
     } else {
       let offset = pageSize;
       let previous = first;
-      while (previous.rows.length === pageSize) {
+      while (previous.rows.length === pageSize && offset < maxRows) {
         previous = await loadPage(offset);
         pages.push(previous);
         offset += pageSize;
@@ -109,7 +110,7 @@
     const unitShare = market.units ? km.units / market.units : null;
     const values = [
       money(market.sales),
-      '待补充',
+      priorMarketSales && market.sales ? percent(market.sales / priorMarketSales - 1) : '待补充',
       money(km.sales),
       salesShare == null ? '待补充' : salesShare > 1 ? '待复核' : percent(salesShare)
     ];
@@ -355,7 +356,10 @@
     state.loading = true;
     try {
       const vehicle = await currentVehicle();
-      if (!vehicle) return;
+      if (!vehicle) {
+        if (document.getElementById('vehicleTitle')) setTimeout(schedule, 500);
+        return;
+      }
       const dataSets = await Promise.allSettled([
         fetchTable('market_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('km_monthly_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
@@ -398,6 +402,6 @@
   });
   const title = document.getElementById('vehicleTitle');
   if (title) new MutationObserver(schedule).observe(title, { childList: true, subtree: true, characterData: true });
-  window.addEventListener('load', schedule);
+  window.addEventListener('load', () => { schedule(); setTimeout(schedule, 1200); });
   schedule();
 })();
