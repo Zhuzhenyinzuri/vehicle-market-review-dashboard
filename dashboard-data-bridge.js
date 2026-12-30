@@ -180,7 +180,7 @@
 
   function renderFilters(data) {
     const months = [...new Set([
-      ...data.market, ...data.km, ...data.budget, ...data.category,
+      ...data.market, ...data.km, ...data.budget, ...data.category, ...data.vehicleShare,
       ...data.aba, ...data.opportunity, ...data.fbt, ...data.complaints
     ].map(monthOf).filter(Boolean))].sort().reverse();
     const monthSelect = document.querySelector('#vehiclePage .controls select');
@@ -195,21 +195,23 @@
       .find(card => text(card.querySelector('h2')?.textContent).includes('子车型 / 年款'));
     const body = section?.querySelector('tbody');
     if (!body) return;
-    const sourceRows = market.rows.filter(row => row.vehicle_level || row.model_year);
+    const sourceRows = rowsAtMonth(data.vehicleShare, data.month);
     if (!sourceRows.length) {
       body.innerHTML = '<tr><td colspan="8" class="placeholder">当前市场数据未保存子车型/年款字段，请在上传映射中保留“二级车型 / 年款”字段</td></tr>';
       return;
     }
     const groups = new Map();
     sourceRows.forEach(row => {
-      const key = text(row.vehicle_level || row.model_year) || '未分类';
-      const current = groups.get(key) || { name: key, market_sales: 0, market_units: 0 };
+      const key = [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ') || '未分类';
+      const current = groups.get(key) || { name: key, market_sales: 0, market_units: 0, km_sales: 0, km_units: 0 };
       current.market_sales += number(row.market_sales);
       current.market_units += number(row.market_units);
+      current.km_sales += number(row.km_sales);
+      current.km_units += number(row.km_units);
       groups.set(key, current);
     });
     body.innerHTML = [...groups.values()].sort((a, b) => b.market_sales - a.market_sales).slice(0, 20)
-      .map(row => `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td><span class="status">市场数据</span></td></tr>`).join('');
+      .map(row => `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>—</td><td>${money(row.km_sales)}</td><td>${row.market_sales ? percent(row.km_sales / row.market_sales) : '待补充'}</td><td>—</td><td>—</td><td><span class="status">已接入</span></td></tr>`).join('');
   }
 
   function renderBudget(data) {
@@ -371,14 +373,15 @@
         fetchTable('km_monthly_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('budget_targets', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('category_share', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
+        fetchTable('vehicle_share', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('aba_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('opportunity_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('fbt_bundle_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('customer_complaints', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc')
       ]);
       const get = index => dataSets[index].status === 'fulfilled' ? dataSets[index].value : [];
-      const data = { market: get(0), km: get(1), budget: get(2), category: get(3), aba: get(4), opportunity: get(5), fbt: get(6), complaints: get(7) };
-      const month = latestMonth([data.market, data.km, data.budget, data.category, data.aba, data.opportunity, data.fbt, data.complaints]);
+      const data = { market: get(0), km: get(1), budget: get(2), category: get(3), vehicleShare: get(4), aba: get(5), opportunity: get(6), fbt: get(7), complaints: get(8) };
+      const month = latestMonth([data.market, data.km, data.budget, data.category, data.vehicleShare, data.aba, data.opportunity, data.fbt, data.complaints]);
       const key = vehicle.id + ':' + month + ':' + data.market.length + ':' + data.km.length;
       if (state.lastKey === key) return;
       state.lastKey = key;
