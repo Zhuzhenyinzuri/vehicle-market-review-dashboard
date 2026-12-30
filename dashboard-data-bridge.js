@@ -2,7 +2,7 @@
   const config = window.SUPABASE_CONFIG;
   if (!config) return;
 
-  const state = { loading: false, lastKey: '', timer: null, lastData: null, trendMetric: 'sales', brandPeriod: 'mom' };
+  const state = { loading: false, lastKey: '', timer: null, lastData: null, trendMetric: 'sales', brandPeriod: 'mom', categoryVehicleLevel: '' };
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
@@ -451,18 +451,29 @@
 
   function renderCategories(data) {
     const marketRows = rowsAtMonth(data.market, data.month).filter(row => row.category_name);
-    const rows = marketRows.length ? marketRows : rowsAtMonth(data.category, data.month);
+    const rows = marketRows.length ? marketRows : rowsAtMonth(data.category, data.month).filter(row => row.category_name);
+    const filter = document.getElementById('categoryVehicleFilter');
+    const levels = [...new Set(rows.map(row => text(row.vehicle_level)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    if (filter) {
+      const selected = levels.includes(state.categoryVehicleLevel) ? state.categoryVehicleLevel : '';
+      state.categoryVehicleLevel = selected;
+      filter.innerHTML = '<option value="">全部三级车型</option>' + levels.map(level => `<option value="${escapeHtml(level)}">${escapeHtml(level)}</option>`).join('');
+      filter.value = selected;
+    }
+    const filteredRows = state.categoryVehicleLevel
+      ? rows.filter(row => text(row.vehicle_level) === state.categoryVehicleLevel)
+      : rows;
     const target = document.getElementById('categoryRows');
     if (!target) return;
-    if (!rows.length) {
+    if (!filteredRows.length) {
       target.innerHTML = '<tr><td colspan="9" class="placeholder">当前月份市场表未识别到三级品类字段</td></tr>';
       return;
     }
     const priorMonth = data.month ? `${Number(data.month.slice(0, 4)) - 1}-${data.month.slice(5, 7)}` : '';
-    const priorMarketRows = rowsAtMonth(data.market, priorMonth).filter(row => row.category_name);
+    const priorMarketRows = rowsAtMonth(data.market, priorMonth).filter(row => row.category_name && (!state.categoryVehicleLevel || text(row.vehicle_level) === state.categoryVehicleLevel));
     const priorRows = priorMarketRows.length
       ? priorMarketRows
-      : rowsAtMonth(data.category, priorMonth).filter(row => row.category_name);
+      : rowsAtMonth(data.category, priorMonth).filter(row => row.category_name && (!state.categoryVehicleLevel || text(row.vehicle_level) === state.categoryVehicleLevel));
     const priorByCategory = new Map();
     priorRows.forEach(row => {
       const key = text(row.category_name) || '未分类';
@@ -479,7 +490,7 @@
       priorByCategory.set(key, current);
     });
     const groups = new Map();
-    rows.forEach(row => {
+    filteredRows.forEach(row => {
       const key = text(row.category_name) || '未分类';
       const current = groups.get(key) || { name: key, market_sales: 0, km_sales: 0, km_ad_spend: 0, km_refund_amount: 0, km_profit: 0, km_net_sales: 0, km_units: 0, asinRows: [] };
       current.market_sales += number(row.market_sales);
@@ -816,6 +827,11 @@
       document.querySelectorAll('[data-brand-period]').forEach(button => button.classList.toggle('active', button === brandButton));
       if (state.lastData) renderBrandCompetition(state.lastData);
     }
+  });
+  document.addEventListener('change', event => {
+    if (event.target?.id !== 'categoryVehicleFilter') return;
+    state.categoryVehicleLevel = event.target.value || '';
+    if (state.lastData) renderCategories(state.lastData);
   });
   const title = document.getElementById('vehicleTitle');
   if (title) new MutationObserver(schedule).observe(title, { childList: true, subtree: true, characterData: true });
