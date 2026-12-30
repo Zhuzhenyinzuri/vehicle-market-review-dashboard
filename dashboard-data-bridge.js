@@ -446,9 +446,20 @@
         if (document.getElementById('vehicleTitle')) setTimeout(schedule, 500);
         return;
       }
-      const dataSets = await Promise.allSettled([
+      const coreSets = await Promise.allSettled([
         fetchTable('market_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
-        fetchTable('km_monthly_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
+        fetchTable('km_monthly_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc')
+      ]);
+      const coreGet = index => coreSets[index].status === 'fulfilled' ? coreSets[index].value : [];
+      const data = { market: coreGet(0), km: coreGet(1), budget: [], category: [], vehicleShare: [], aba: [], opportunity: [], fbt: [], complaints: [] };
+      const coreMonth = latestMonth([data.market, data.km]);
+      data.month = coreMonth;
+      renderOverview(data);
+      renderBudget(data);
+      renderCategories(data);
+      renderSearch(data);
+
+      const secondarySets = await Promise.allSettled([
         fetchTable('budget_targets', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('category_share', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('vehicle_share', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
@@ -457,8 +468,14 @@
         fetchTable('fbt_bundle_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('customer_complaints', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc')
       ]);
-      const get = index => dataSets[index].status === 'fulfilled' ? dataSets[index].value : [];
-      const data = { market: get(0), km: get(1), budget: get(2), category: get(3), vehicleShare: get(4), aba: get(5), opportunity: get(6), fbt: get(7), complaints: get(8) };
+      const secondaryGet = index => secondarySets[index].status === 'fulfilled' ? secondarySets[index].value : [];
+      data.budget = secondaryGet(0);
+      data.category = secondaryGet(1);
+      data.vehicleShare = secondaryGet(2);
+      data.aba = secondaryGet(3);
+      data.opportunity = secondaryGet(4);
+      data.fbt = secondaryGet(5);
+      data.complaints = secondaryGet(6);
       const month = latestMonth([data.market].filter(group => group.length).concat([data.km, data.budget, data.category, data.vehicleShare, data.aba, data.opportunity, data.fbt, data.complaints]));
       const key = vehicle.id + ':' + month + ':' + data.market.length + ':' + data.km.length;
       if (state.lastKey === key) return;
