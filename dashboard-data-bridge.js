@@ -439,7 +439,7 @@
         const complaint = complaintRows[0];
         const labelCounts = new Map();
         complaintRows.forEach(item => {
-          const rawLabel = text(item.complaint_secondary_label || item.secondary_label || item.complaint_type || item.complaint_text);
+          const rawLabel = text(item.complaint_secondary_label || item.secondary_label || item.complaint_text || item.complaint_type);
           const segments = rawLabel.split('|').map(segment => text(segment)).filter(Boolean);
           const label = segments.length > 1 ? segments[segments.length - 1] : rawLabel;
           if (label) labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
@@ -456,6 +456,19 @@
       .filter(item => item.refundRate >= 0.08 || item.complaintText)
       .sort((a, b) => b.refundRate - a.refundRate)
       .slice(0, 30);
+    const allLabelCounts = new Map();
+    complaints.forEach(item => {
+      const rawLabel = text(item.complaint_secondary_label || item.secondary_label || item.complaint_text || item.complaint_type);
+      const segments = rawLabel.split('|').map(segment => text(segment)).filter(Boolean);
+      const label = segments.length > 1 ? segments[segments.length - 1] : rawLabel;
+      if (label) allLabelCounts.set(label, (allLabelCounts.get(label) || 0) + 1);
+    });
+    const allLabelTotal = [...allLabelCounts.values()].reduce((total, value) => total + value, 0);
+    const summary = [...allLabelCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .map(([label, value]) => `${label} ${value}条（${allLabelTotal ? (value / allLabelTotal * 100).toFixed(1) : '0.0'}%）`).join('；');
+    const refundCard = headingSection(document, '一、退款率异常SKU跟进');
+    const refundNote = refundCard?.querySelector('.note');
+    if (refundNote && summary) refundNote.textContent = `客诉二级标签占比最高：${summary}。优先处理退款率高于目标或环比恶化的SKU。`;
     const adRows = skuRows
       .filter(item => item.adRate >= 0.1)
       .sort((a, b) => b.adRate - a.adRate)
