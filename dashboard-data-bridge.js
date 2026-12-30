@@ -174,7 +174,7 @@
     const months = [...new Set(data.market.concat(data.km).map(monthOf).filter(Boolean))].sort().slice(-12);
     const empty = shell.querySelector('.chart-empty');
     if (months.length < 2) {
-      if (empty) empty.innerHTML = `<b>趋势数据不足</b><br>当前接入 ${months.length || 0} 个月数据，至少需要 2 个月数据后才能绘制趋势。`;
+      if (empty) empty.innerHTML = `<b>趋势数据不足</b><br>当前接入 ${months.length || 0} 个月数据，至少需要 2 个月数据后才能绘制对比图。`;
       return;
     }
     const metric = state.trendMetric || 'sales';
@@ -190,14 +190,45 @@
     };
     const marketSeries = months.map(month => metricValue(data.market, month, metric));
     const kmSeries = months.map(month => metricValue(data.km, month, metric));
+    const formatValue = value => {
+      if (metric === 'units') return Math.round(value).toLocaleString('en-US');
+      if (metric === 'asp') return '$' + value.toLocaleString('en-US', { maximumFractionDigits: 1 });
+      if (value >= 1000000) return '$' + (value / 1000000).toFixed(2) + 'M';
+      if (value >= 1000) return '$' + Math.round(value / 1000) + 'K';
+      return '$' + Math.round(value).toLocaleString('en-US');
+    };
+    const width = 760;
+    const height = 285;
+    const left = 48;
+    const right = 12;
+    const top = 18;
+    const bottom = 45;
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const baseline = top + plotHeight;
     const maxValue = Math.max(...marketSeries, ...kmSeries, 1);
-    const x = index => 58 + (672 * index / Math.max(months.length - 1, 1));
-    const y = value => 242 - (200 * value / maxValue);
-    const points = series => series.map((value, index) => `${x(index).toFixed(1)},${y(value).toFixed(1)}`).join(' ');
-    const labels = months.map((month, index) => `<text class="chart-label" x="${x(index).toFixed(1)}" y="263" text-anchor="middle">${month.slice(2)}</text>`).join('');
-    const grids = [60, 105, 150, 195].map(gridY => `<line class="chart-grid" x1="58" y1="${gridY}" x2="730" y2="${gridY}"/>`).join('');
-    svg.setAttribute('aria-label', `市场与KM${metric === 'units' ? '销量' : metric === 'asp' ? '平均价格' : '销售额'}趋势图，已接入${months.length}个月数据`);
-    svg.innerHTML = `<line class="chart-axis" x1="58" y1="24" x2="58" y2="242"/><line class="chart-axis" x1="58" y1="242" x2="730" y2="242"/>${grids}${labels}<polyline points="${points(marketSeries)}" fill="none" stroke="#3267d6" stroke-width="2.5"/><polyline points="${points(kmSeries)}" fill="none" stroke="#e38a00" stroke-width="2.5"/>`;
+    const groupWidth = plotWidth / months.length;
+    const barWidth = Math.min(20, groupWidth * 0.27);
+    const yFor = value => baseline - (value / maxValue) * plotHeight;
+    const grid = [0, 0.25, 0.5, 0.75, 1].map(ratio => {
+      const y = baseline - ratio * plotHeight;
+      return `<line class="chart-grid" x1="${left}" y1="${y.toFixed(1)}" x2="${(width - right).toFixed(1)}" y2="${y.toFixed(1)}"/><text class="chart-label" x="${left - 7}" y="${(y + 4).toFixed(1)}" text-anchor="end">${formatValue(maxValue * ratio)}</text>`;
+    }).join('');
+    const bars = months.map((month, index) => {
+      const groupX = left + index * groupWidth;
+      const center = groupX + groupWidth / 2;
+      const marketX = center - barWidth - 2;
+      const kmX = center + 2;
+      const marketY = yFor(marketSeries[index]);
+      const kmY = yFor(kmSeries[index]);
+      const marketHeight = Math.max(1, baseline - marketY);
+      const kmHeight = Math.max(1, baseline - kmY);
+      const labelY = value => Math.max(top + 11, yFor(value) - 5);
+      return `<rect x="${marketX.toFixed(1)}" y="${marketY.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${marketHeight.toFixed(1)}" rx="3" fill="#3267d6"/><text class="chart-value" x="${(marketX + barWidth / 2).toFixed(1)}" y="${labelY(marketSeries[index]).toFixed(1)}" text-anchor="middle">${formatValue(marketSeries[index])}</text><rect x="${kmX.toFixed(1)}" y="${kmY.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${kmHeight.toFixed(1)}" rx="3" fill="#e38a00"/><text class="chart-value" x="${(kmX + barWidth / 2).toFixed(1)}" y="${labelY(kmSeries[index]).toFixed(1)}" text-anchor="middle">${formatValue(kmSeries[index])}</text><text class="chart-label" x="${center.toFixed(1)}" y="${height - 18}" text-anchor="middle">${month.slice(2)}</text>`;
+    }).join('');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('aria-label', `市场与KM${metric === 'units' ? '销量' : metric === 'asp' ? '平均价格' : '销售额'}月度对比图，已接入${months.length}个月数据`);
+    svg.innerHTML = `<line class="chart-axis" x1="${left}" y1="${top}" x2="${left}" y2="${baseline}"/><line class="chart-axis" x1="${left}" y1="${baseline}" x2="${width - right}" y2="${baseline}"/>${grid}${bars}`;
     if (empty) empty.remove();
   }
 
