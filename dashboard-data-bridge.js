@@ -760,6 +760,99 @@
       const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
       if (best) systemSkuByAsin.set(asin, best[0]);
     });
+    const normalizeKey = value => text(value).toLowerCase().replace(/\s+/g, '');
+    const complaintLabel = row => {
+      const raw = text(row.complaint_secondary_label || row.secondary_label || row.complaint_text || row.complaint_type);
+      const parts = raw.split('|').map(part => text(part)).filter(Boolean);
+      return parts.length > 1 ? parts[parts.length - 1] : (text(row.complaint_type) || raw || '未分类');
+    };
+    const complaintCategory = row => text(row.category_name || row.product_name || row.category || '未分类');
+    const complaintSku = row => text(row.sku || row.system_sku || row.platform_sku) || systemSkuByAsin.get(text(row.asin).toUpperCase()) || '待匹配';
+    const groupCounts = (rows, keyOf) => {
+      const groups = new Map();
+      rows.forEach(row => {
+        const key = keyOf(row);
+        if (key) groups.set(key, (groups.get(key) || 0) + 1);
+      });
+      return groups;
+    };
+    const yoyMonth = compareMonth(data.month, 'yoy');
+    const priorComplaints = rowsAtMonth(data.complaints, yoyMonth);
+    const currentMarket = aggregateMarket(data.market, data.month);
+    const priorMarket = aggregateMarket(data.market, yoyMonth);
+    const marketUnitsByCategory = rows => {
+      const groups = new Map();
+      rows.forEach(row => {
+        const key = normalizeKey(row.category_name || row.product_name || row.category || '未分类');
+        groups.set(key, (groups.get(key) || 0) + number(row.market_units));
+      });
+      return groups;
+    };
+    const categoryUnits = marketUnitsByCategory(currentMarket.rows);
+    const categoryCounts = groupCounts(complaints, complaintCategory);
+    const categoryCards = [...categoryCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, complaintCount]) => ({
+      name,
+      complaintCount,
+      units: categoryUnits.get(normalizeKey(name)) || 0
+    }));
+    categoryCards.push({ name: '三级品类合计', complaintCount: complaints.length, units: currentMarket.units });
+    const labelCounts = groupCounts(complaints, complaintLabel);
+    const priorLabelCounts = groupCounts(priorComplaints, complaintLabel);
+    const labelTotal = complaints.length || 1;
+    const labelRows = [...labelCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const skuCounts = groupCounts(complaints, complaintSku);
+    const skuTotal = complaints.length || 1;
+    const skuRowsTop = [...skuCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const trendMonths = [...new Set(data.complaints.map(monthOf).filter(Boolean))].sort().slice(-18);
+    const trendCounts = trendMonths.map(month => rowsAtMonth(data.complaints, month).length);
+    const trendMax = Math.max(...trendCounts, 1);
+    const trendChart = trendMonths.length ? (() => {
+      const width = 760;
+      const height = 260;
+      const left = 30;
+      const right = 10;
+      const top = 18;
+      const bottom = 54;
+      const plotWidth = width - left - right;
+      const plotHeight = height - top - bottom;
+      const slot = plotWidth / trendMonths.length;
+      const barWidth = Math.max(12, Math.min(34, slot * 0.72));
+      const bars = trendMonths.map((month, index) => {
+        const value = trendCounts[index];
+        const x = left + index * slot + (slot - barWidth) / 2;
+        const barHeight = value / trendMax * plotHeight;
+        const y = top + plotHeight - barHeight;
+        const fill = month === data.month ? '#2f78bb' : (month < data.month ? '#9db2c5' : '#2f78bb');
+        return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${Math.max(2, barHeight).toFixed(1)}" fill="${fill}"/><text class="refund-chart-value" x="${(x + barWidth / 2).toFixed(1)}" y="${Math.max(12, y - 6).toFixed(1)}" text-anchor="middle">${count(value)}</text><text class="refund-chart-label" transform="translate(${(x + barWidth / 2).toFixed(1)} ${height - 17}) rotate(-45)" text-anchor="end">${month.slice(2)}</text>`;
+      }).join('');
+      return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="客诉月度趋势"><line class="refund-chart-axis" x1="${left}" y1="${top + plotHeight}" x2="${width - right}" y2="${top + plotHeight}"/><line class="refund-chart-axis" x1="${left}" y1="${top}" x2="${left}" y2="${top + plotHeight}"/>${bars}</svg>`;
+    })() : '<div class="refund-empty">暂无客诉月度数据</div>';
+    const topLabel = labelRows[0]?.[0] || '未分类';
+    const topLabelCount = labelRows[0]?.[1] || 0;
+    const topSku = skuRowsTop[0]?.[0] || '待匹配';
+    const topSkuCount = skuRowsTop[0]?.[1] || 0;
+    let refundAnalysis = document.getElementById('refundAnalysis');
+    if (!refundAnalysis) {
+      refundAnalysis = document.createElement('div');
+      refundAnalysis.id = 'refundAnalysis';
+      refundAnalysis.className = 'refund-analysis';
+      document.getElementById('tab-competition')?.prepend(refundAnalysis);
+    }
+    const cardHtml = categoryCards.map(card => {
+      const rate = card.units > 0 ? card.complaintCount / card.units : null;
+      const yoyRate = card.name === '三级品类合计' && priorMarket.units > 0
+        ? priorComplaints.length / priorMarket.units
+        : null;
+      const change = rate != null && yoyRate != null ? pointChangeText(rate, yoyRate) : '—';
+      return `<div class="refund-kpi-card"><div class="refund-kpi-name">${escapeHtml(card.name)}</div><div class="refund-kpi-value">${rate == null ? '待补充' : percent(rate)}</div><div class="refund-kpi-meta">客诉 ${count(card.complaintCount)} / 销量 ${count(card.units)}　<span>同比 ${change}</span></div></div>`;
+    }).join('');
+    const labelTable = labelRows.length ? labelRows.map(([label, value]) => {
+      const prior = priorLabelCounts.get(label) || 0;
+      return `<tr><td><b>${escapeHtml(label)}</b></td><td>${count(value)}</td><td>${(value / labelTotal * 100).toFixed(1)}%</td><td class="${value >= prior && prior ? 'negative' : 'positive'}">${prior ? changeText(value, prior) : '新增'}</td></tr>`;
+    }).join('') : '<tr><td colspan="4" class="placeholder">暂无客诉标签数据</td></tr>';
+    const skuTable = skuRowsTop.length ? skuRowsTop.map(([sku, value]) => `<tr><td><b>${escapeHtml(sku)}</b></td><td>${count(value)}</td><td>${(value / skuTotal * 100).toFixed(1)}%</td><td>P1：按问题标签复核</td></tr>`).join('') : '<tr><td colspan="4" class="placeholder">暂无重点 SKU 数据</td></tr>';
+    const yoyComplaintChange = priorComplaints.length ? changeText(complaints.length, priorComplaints.length) : '—';
+    refundAnalysis.innerHTML = `<div class="refund-analysis-title"><div><h2>客诉分析</h2><div class="note">客诉数量 ÷ 对应三级品类销量，按当前月份与去年同期比较</div></div><div class="refund-analysis-method">口径：客诉数量 ÷ 对应三级品类销量</div></div><div class="refund-kpi-grid">${cardHtml}</div><div class="refund-analysis-grid"><div class="card refund-trend-card"><div class="head"><div><h3>${escapeHtml(yoyMonth || '去年同期')}—${escapeHtml(data.month || '当前月份')}客诉趋势</h3><div class="note">客诉数量，不等同于退款金额</div></div></div><div class="refund-trend-chart">${trendChart}</div></div><div class="card refund-insight-card"><h3>Insight → Trouble → Key Action</h3><div class="refund-insight-block"><b>Insight | ${escapeHtml(data.month || '当前月份')}</b><span>客诉 ${count(complaints.length)} 条，同比 ${escapeHtml(yoyComplaintChange)}；${escapeHtml(topLabel)} 占比 ${(topLabelCount / labelTotal * 100).toFixed(1)}%。</span></div><div class="refund-trouble-block"><b>Trouble</b><span>${escapeHtml(topLabel)} 为首要问题，重点 SKU ${escapeHtml(topSku)} 贡献 ${count(topSkuCount)} 条。</span></div><div class="refund-action-block"><b>Key Action | P0 | 0–30天</b><span>优先复核 ${escapeHtml(topLabel)} 相关 TOP10 SKU，检查适配声明、安装说明、产品质量和 Listing 表达。</span></div></div></div><div class="refund-table-grid"><div class="card"><h3>问题标签 TOP10</h3><div class="tablewrap"><table class="table refund-table"><thead><tr><th>问题标签</th><th>本期数量</th><th>占比</th><th>同比变化</th></tr></thead><tbody>${labelTable}</tbody></table></div></div><div class="card"><h3>重点 SKU TOP10</h3><div class="tablewrap"><table class="table refund-table"><thead><tr><th>系统SKU</th><th>本期数量</th><th>占比</th><th>诊断方向</th></tr></thead><tbody>${skuTable}</tbody></table></div></div></div>`;
     const skuRows = market.rows
       .filter(row => number(row.km_sales) > 0 && text(row.asin))
       .map(row => {
