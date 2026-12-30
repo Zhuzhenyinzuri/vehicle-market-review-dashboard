@@ -303,10 +303,12 @@
     const groups = new Map();
     rows.forEach(row => {
       const key = text(row.category_name) || '未分类';
-      const current = groups.get(key) || { name: key, market_sales: 0, km_sales: 0, km_ad_spend: 0, km_units: 0, asinRows: [] };
+      const current = groups.get(key) || { name: key, market_sales: 0, km_sales: 0, km_ad_spend: 0, km_refund_amount: 0, km_profit: 0, km_units: 0, asinRows: [] };
       current.market_sales += number(row.market_sales);
       current.km_sales += number(row.km_sales);
       current.km_ad_spend += number(row.km_ad_spend);
+      current.km_refund_amount += number(row.km_refund_amount);
+      current.km_profit += number(row.km_profit);
       current.km_units += number(row.km_units);
       if (text(row.asin) && number(row.km_sales) > 0) current.asinRows.push(row.asin);
       groups.set(key, current);
@@ -324,9 +326,11 @@
         const shareYoy = currentShare != null && priorShare != null
           ? percent(currentShare - priorShare)
           : '—';
+        const profitRate = row.km_sales ? percent(row.km_profit / row.km_net_sales) : '待补充';
         const adRate = row.km_sales > 0 && row.km_ad_spend > 0 ? percent(row.km_ad_spend / row.km_sales) : '待补充';
+        const refundRate = row.km_sales ? percent(row.km_refund_amount / row.km_sales) : '待补充';
         const skuCount = new Set(row.asinRows.map(asin => text(asin).toUpperCase())).size;
-        return `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>${marketYoy}</td><td>${money(row.km_sales)}</td><td>${currentShare != null ? percent(currentShare) : '待补充'}</td><td>${shareYoy}</td><td>待补充</td><td>${adRate}</td><td>待补充</td><td>${count(skuCount)}</td><td><span class="status">已接入</span></td></tr>`;
+        return `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>${marketYoy}</td><td>${money(row.km_sales)}</td><td>${currentShare != null ? percent(currentShare) : '待补充'}</td><td>${shareYoy}</td><td>${profitRate}</td><td>${adRate}</td><td>${refundRate}</td><td>${count(skuCount)}</td><td><span class="status">已接入</span></td></tr>`;
       }).join('');
   }
 

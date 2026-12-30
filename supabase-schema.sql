@@ -26,6 +26,9 @@ create table if not exists public.market_data (
   km_units numeric not null default 0,
   km_sales numeric not null default 0,
   km_ad_spend numeric not null default 0,
+  km_refund_amount numeric not null default 0,
+  km_profit numeric not null default 0,
+  km_net_sales numeric not null default 0,
   version_no integer not null default 1,
   submitted_by text,
   created_at timestamptz not null default now()
