@@ -56,6 +56,7 @@ window.parseMarketWorkbook = function (wb, selectedMonth) {
     const modelYear = pick(row, ['年款', '年份', 'Model Year', 'model_year']);
     const categoryLevel = pick(row, ['品类层级', 'Category Level', 'category_level']);
     const category = pick(row, ['三级品类', '品类', 'Category', 'category_name']);
+    const priceBand = pick(row, ['价格段', '价格区间', '价格带', 'Price Band', 'Price Range', 'price_band', 'price_range', 'price_segment']);
     columns.forEach(({ key, month }) => {
       const mapKey = `${asin}@@${month}`;
       const current = monthlyMap.get(mapKey) || {
@@ -66,6 +67,7 @@ window.parseMarketWorkbook = function (wb, selectedMonth) {
       if (modelYear != null && current.model_year == null) current.model_year = modelYear;
       if (categoryLevel != null && current.category_level == null) current.category_level = categoryLevel;
       if (category != null && current.category_name == null) current.category_name = category;
+      if (priceBand != null && current.price_band == null) current.price_band = String(priceBand).trim();
       current[type === 'sales' ? 'market_sales' : 'market_units'] = toNumber(row[key]);
       monthlyMap.set(mapKey, current);
     });
