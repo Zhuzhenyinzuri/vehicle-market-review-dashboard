@@ -419,17 +419,38 @@
       current.push(row);
       complaintByAsin.set(asin, current);
     });
+    const systemSkuByAsin = new Map();
+    complaintByAsin.forEach((rows, asin) => {
+      const counts = new Map();
+      rows.forEach(row => {
+        const sku = text(row.sku || row.system_sku || row.platform_sku);
+        if (sku) counts.set(sku, (counts.get(sku) || 0) + 1);
+      });
+      const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+      if (best) systemSkuByAsin.set(asin, best[0]);
+    });
     const skuRows = market.rows
       .filter(row => number(row.km_sales) > 0 && text(row.asin))
       .map(row => {
         const asin = text(row.asin).toUpperCase();
         const refundRate = number(row.km_refund_amount) / Math.max(number(row.km_sales), 1);
         const adRate = number(row.km_ad_spend) / Math.max(number(row.km_sales), 1);
-        const complaint = complaintByAsin.get(asin)?.[0];
+        const complaintRows = complaintByAsin.get(asin) || [];
+        const complaint = complaintRows[0];
+        const labelCounts = new Map();
+        complaintRows.forEach(item => {
+          const rawLabel = text(item.complaint_secondary_label || item.secondary_label || item.complaint_type || item.complaint_text);
+          const segments = rawLabel.split('|').map(segment => text(segment)).filter(Boolean);
+          const label = segments.length > 1 ? segments[segments.length - 1] : rawLabel;
+          if (label) labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
+        });
+        const labels = [...labelCounts.entries()].sort((a, b) => b[1] - a[1]);
+        const totalLabels = labels.reduce((total, [, value]) => total + value, 0);
+        const topLabels = labels.slice(0, 3).map(([label, value]) => `${label} ${value}条（${totalLabels ? (value / totalLabels * 100).toFixed(1) : '0.0'}%）`);
         const complaintText = text(complaint?.complaint_text || complaint?.ai_summary || complaint?.complaint_type);
-        const refundReason = complaintText || (number(row.km_refund_amount) > 0 ? '退款数据已接入，具体原因待补充' : '暂无退款记录');
+        const refundReason = topLabels.length ? topLabels.join('；') : (number(row.km_refund_amount) > 0 ? '退款数据已接入，具体原因待补充' : '暂无退款记录');
         const responsibility = text(complaint?.responsibility) || (/(适配|安装|尺寸|结构|质量|破损|漏水|松动|defective|broken|fit|install)/i.test(complaintText) ? '产品端' : '运营端');
-        return { row, asin, refundRate, adRate, complaintText, refundReason, responsibility };
+        return { row, asin, systemSku: text(row.sku) || systemSkuByAsin.get(asin) || '', refundRate, adRate, complaintText, refundReason, responsibility };
       });
     const refundRows = skuRows
       .filter(item => item.refundRate >= 0.08 || item.complaintText)
@@ -444,14 +465,14 @@
         const row = item.row;
         const operations = item.responsibility === '产品端' ? '补充适配说明并核查产品结构' : '优化Listing、客服话术和售后流程';
         const product = item.responsibility === '产品端' ? '复核质量、尺寸、适配和配件完整性' : '—';
-        return `<tr><td>${escapeHtml(row.sku || row.asin)}</td><td>${escapeHtml(item.asin)}</td><td>${escapeHtml(row.vehicle_level || '全部')}</td><td>${escapeHtml(row.category_name || '未分类')}</td><td>${money(row.km_sales)}</td><td>${percent(item.refundRate)}</td><td>—</td><td>${escapeHtml(item.refundReason)}</td><td>${escapeHtml(item.responsibility)}</td><td>${escapeHtml(operations)}</td><td>${escapeHtml(product)}</td><td>待分配</td><td><span class="status">待处理</span></td></tr>`;
+        return `<tr><td>${escapeHtml(item.systemSku || '待匹配')}</td><td>${escapeHtml(item.asin)}</td><td>${escapeHtml(row.vehicle_level || '全部')}</td><td>${escapeHtml(row.category_name || '未分类')}</td><td>${money(row.km_sales)}</td><td>${percent(item.refundRate)}</td><td>—</td><td>${escapeHtml(item.refundReason)}</td><td>${escapeHtml(item.responsibility)}</td><td>${escapeHtml(operations)}</td><td>${escapeHtml(product)}</td><td>待分配</td><td><span class="status">待处理</span></td></tr>`;
       }).join('') : `<tr><td colspan="13" class="placeholder">当前月份没有达到异常阈值的退款 SKU</td></tr>`;
     }
     if (adBody) {
       adBody.innerHTML = adRows.length ? adRows.map(item => {
         const row = item.row;
         const reason = item.adRate >= 0.2 ? '广告费率严重偏高' : '广告费率高于10%';
-        return `<tr><td>${escapeHtml(row.sku || row.asin)}</td><td>${escapeHtml(item.asin)}</td><td>${escapeHtml(row.vehicle_level || '全部')}</td><td>${escapeHtml(row.category_name || '未分类')}</td><td>${money(row.km_sales)}</td><td>${percent(item.adRate)}</td><td>—</td><td>${reason}</td><td>检查关键词竞价、转化率、预算结构和Listing承接</td><td>待分配</td><td><span class="status">待处理</span></td></tr>`;
+        return `<tr><td>${escapeHtml(item.systemSku || '待匹配')}</td><td>${escapeHtml(item.asin)}</td><td>${escapeHtml(row.vehicle_level || '全部')}</td><td>${escapeHtml(row.category_name || '未分类')}</td><td>${money(row.km_sales)}</td><td>${percent(item.adRate)}</td><td>—</td><td>${reason}</td><td>检查关键词竞价、转化率、预算结构和Listing承接</td><td>待分配</td><td><span class="status">待处理</span></td></tr>`;
       }).join('') : `<tr><td colspan="11" class="placeholder">当前月份没有达到10%广告费率阈值的 SKU</td></tr>`;
     }
   }
