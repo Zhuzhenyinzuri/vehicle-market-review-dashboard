@@ -2,7 +2,7 @@
   const config = window.SUPABASE_CONFIG;
   if (!config) return;
 
-  const state = { loading: false, lastKey: '', timer: null };
+  const state = { loading: false, lastKey: '', timer: null, lastData: null, trendMetric: 'sales', brandPeriod: 'mom' };
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
@@ -112,6 +112,148 @@
       const unitsChange = old?.units > 0 ? percent(item.units / old.units - 1) : '—';
       return `<tr><td><b>${escapeHtml(item.brand)}</b></td><td>${money(item.sales)}</td><td>${totalSales ? percent(item.sales / totalSales) : '—'}</td><td>${salesChange}</td><td>${count(item.units)}</td><td>${totalUnits ? percent(item.units / totalUnits) : '—'}</td><td>${unitsChange}</td></tr>`;
     }).join('');
+  }
+
+  const previousMonth = month => {
+    if (!month) return '';
+    const [year, rawMonth] = month.split('-').map(Number);
+    return rawMonth === 1 ? `${year - 1}-12` : `${year}-${String(rawMonth - 1).padStart(2, '0')}`;
+  };
+  const compareMonth = (month, period) => period === 'yoy'
+    ? `${Number(month.slice(0, 4)) - 1}-${month.slice(5, 7)}`
+    : previousMonth(month);
+  const changeText = (current, prior) => prior > 0 ? `${current / prior - 1 >= 0 ? '+' : ''}${((current / prior - 1) * 100).toFixed(1)}%` : '—';
+  const pointChangeText = (current, prior) => `${current - prior >= 0 ? '+' : ''}${((current - prior) * 100).toFixed(1)}个百分点`;
+  const rankText = (current, prior) => {
+    if (!prior) return '—';
+    const delta = prior - current;
+    return delta === 0 ? '持平' : `${delta > 0 ? '↑' : '↓'}${Math.abs(delta)}`;
+  };
+
+  function renderMarketOverview(data) {
+    const market = aggregateMarket(data.market, data.month);
+    const km = aggregateKm(data.km, data.month);
+    if (!market.rows.length && !km.rows.length) return;
+    const mom = previousMonth(data.month);
+    const yoy = data.month ? `${Number(data.month.slice(0, 4)) - 1}-${data.month.slice(5, 7)}` : '';
+    const marketMom = aggregateMarket(data.market, mom);
+    const marketYoy = aggregateMarket(data.market, yoy);
+    const kmMom = aggregateKm(data.km, mom);
+    const kmYoy = aggregateKm(data.km, yoy);
+    const salesShare = market.sales ? km.sales / market.sales : 0;
+    const unitsShare = market.units ? km.units / market.units : 0;
+    const momSalesShare = marketMom.sales ? kmMom.sales / marketMom.sales : 0;
+    const yoySalesShare = marketYoy.sales ? kmYoy.sales / marketYoy.sales : 0;
+    const momUnitsShare = marketMom.units ? kmMom.units / marketMom.units : 0;
+    const yoyUnitsShare = marketYoy.units ? kmYoy.units / marketYoy.units : 0;
+    const summary = document.getElementById('marketOverviewSummary');
+    if (summary) summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} · 合计：</b>市场销售额 <strong>${money(market.sales)}</strong>，销量 <strong>${count(market.units)}</strong>；KM销售额 <strong>${money(km.sales)}</strong>，销量 <strong>${count(km.units)}</strong>。KM销售额市占 <strong>${percent(salesShare)}</strong>，销量市占 <strong>${percent(unitsShare)}</strong>。`;
+    const metrics = {
+      'market-sales': [money(market.sales), changeText(market.sales, marketMom.sales), changeText(market.sales, marketYoy.sales)],
+      'market-units': [count(market.units), changeText(market.units, marketMom.units), changeText(market.units, marketYoy.units)],
+      'km-sales': [money(km.sales), changeText(km.sales, kmMom.sales), changeText(km.sales, kmYoy.sales)],
+      'km-units': [count(km.units), changeText(km.units, kmMom.units), changeText(km.units, kmYoy.units)],
+      'sales-share': [percent(salesShare), marketMom.sales ? pointChangeText(salesShare, momSalesShare) : '—', marketYoy.sales ? pointChangeText(salesShare, yoySalesShare) : '—'],
+      'units-share': [percent(unitsShare), marketMom.units ? pointChangeText(unitsShare, momUnitsShare) : '—', marketYoy.units ? pointChangeText(unitsShare, yoyUnitsShare) : '—']
+    };
+    Object.entries(metrics).forEach(([key, values]) => {
+      const card = document.querySelector(`[data-kpi="${key}"]`);
+      if (!card) return;
+      const value = card.querySelector('.metric-value');
+      const compare = card.querySelector('.metric-compare');
+      if (value) value.textContent = values[0];
+      if (compare) compare.innerHTML = `<b>环比</b>：${escapeHtml(values[1])} <b>同比</b>：${escapeHtml(values[2])}`;
+    });
+    renderMarketTrend(data);
+  }
+
+  function renderMarketTrend(data) {
+    const shell = document.querySelector('#marketTrendCard .chart-shell');
+    const svg = shell?.querySelector('svg');
+    if (!shell || !svg) return;
+    const months = [...new Set(data.market.concat(data.km).map(monthOf).filter(Boolean))].sort().slice(-12);
+    const empty = shell.querySelector('.chart-empty');
+    if (months.length < 2) {
+      if (empty) empty.innerHTML = `<b>趋势数据不足</b><br>当前接入 ${months.length || 0} 个月数据，至少需要 2 个月数据后才能绘制趋势。`;
+      return;
+    }
+    const metric = state.trendMetric || 'sales';
+    const metricValue = (rows, month, type) => {
+      const current = rowsAtMonth(rows, month);
+      if (type === 'units') return sum(current, rows === data.market ? 'market_units' : 'units');
+      if (type === 'asp') {
+        const sales = sum(current, rows === data.market ? 'market_sales' : 'sales');
+        const units = sum(current, rows === data.market ? 'market_units' : 'units');
+        return units ? sales / units : 0;
+      }
+      return sum(current, rows === data.market ? 'market_sales' : 'sales');
+    };
+    const marketSeries = months.map(month => metricValue(data.market, month, metric));
+    const kmSeries = months.map(month => metricValue(data.km, month, metric));
+    const maxValue = Math.max(...marketSeries, ...kmSeries, 1);
+    const x = index => 58 + (672 * index / Math.max(months.length - 1, 1));
+    const y = value => 242 - (200 * value / maxValue);
+    const points = series => series.map((value, index) => `${x(index).toFixed(1)},${y(value).toFixed(1)}`).join(' ');
+    const labels = months.map((month, index) => `<text class="chart-label" x="${x(index).toFixed(1)}" y="263" text-anchor="middle">${month.slice(2)}</text>`).join('');
+    const grids = [60, 105, 150, 195].map(gridY => `<line class="chart-grid" x1="58" y1="${gridY}" x2="730" y2="${gridY}"/>`).join('');
+    svg.setAttribute('aria-label', `市场与KM${metric === 'units' ? '销量' : metric === 'asp' ? '平均价格' : '销售额'}趋势图，已接入${months.length}个月数据`);
+    svg.innerHTML = `<line class="chart-axis" x1="58" y1="24" x2="58" y2="242"/><line class="chart-axis" x1="58" y1="242" x2="730" y2="242"/>${grids}${labels}<polyline points="${points(marketSeries)}" fill="none" stroke="#3267d6" stroke-width="2.5"/><polyline points="${points(kmSeries)}" fill="none" stroke="#e38a00" stroke-width="2.5"/>`;
+    if (empty) empty.remove();
+  }
+
+  function renderBrandCompetition(data) {
+    const body = document.getElementById('brandCompetitionRows');
+    if (!body) return;
+    const currentRows = rowsAtMonth(data.market, data.month).filter(row => text(row.brand));
+    if (!currentRows.length) {
+      body.innerHTML = '<tr><td colspan="12" class="placeholder">当前月份市场数据未识别到品牌字段</td></tr>';
+      return;
+    }
+    const currentGroups = groupBrands(currentRows);
+    const previous = compareMonth(data.month, state.brandPeriod || 'mom');
+    const previousGroups = groupBrands(rowsAtMonth(data.market, previous));
+    const momGroups = groupBrands(rowsAtMonth(data.market, previousMonth(data.month)));
+    const yoyGroups = groupBrands(rowsAtMonth(data.market, `${Number(data.month.slice(0, 4)) - 1}-${data.month.slice(5, 7)}`));
+    const totalSales = [...currentGroups.values()].reduce((total, row) => total + row.sales, 0);
+    const totalUnits = [...currentGroups.values()].reduce((total, row) => total + row.units, 0);
+    const rankMap = groups => new Map([...groups.values()].sort((a, b) => b.sales - a.sales).map((row, index) => [row.brand, index + 1]));
+    const currentRank = rankMap(currentGroups);
+    const momRank = rankMap(momGroups);
+    const yoyRank = rankMap(yoyGroups);
+    const rows = [...currentGroups.values()].sort((a, b) => b.sales - a.sales).map(row => {
+      const old = previousGroups.get(row.brand) || { sales: 0, units: 0 };
+      const mom = momGroups.get(row.brand) || { sales: 0, units: 0 };
+      const yoy = yoyGroups.get(row.brand) || { sales: 0, units: 0 };
+      const oldTotalSales = [...previousGroups.values()].reduce((total, item) => total + item.sales, 0);
+      const oldTotalUnits = [...previousGroups.values()].reduce((total, item) => total + item.units, 0);
+      const baseSalesShare = oldTotalSales ? old.sales / oldTotalSales : 0;
+      const baseUnitsShare = oldTotalUnits ? old.units / oldTotalUnits : 0;
+      const changeBase = state.brandPeriod === 'yoy' ? yoy : mom;
+      const changeTotalSales = state.brandPeriod === 'yoy' ? [...yoyGroups.values()].reduce((total, item) => total + item.sales, 0) : [...momGroups.values()].reduce((total, item) => total + item.sales, 0);
+      const changeTotalUnits = state.brandPeriod === 'yoy' ? [...yoyGroups.values()].reduce((total, item) => total + item.units, 0) : [...momGroups.values()].reduce((total, item) => total + item.units, 0);
+      const rankMom = rankText(currentRank.get(row.brand), momRank.get(row.brand));
+      const rankYoy = rankText(currentRank.get(row.brand), yoyRank.get(row.brand));
+      return { ...row, rank: currentRank.get(row.brand), salesShare: totalSales ? row.sales / totalSales : 0, unitsShare: totalUnits ? row.units / totalUnits : 0, shareSalesChange: changeTotalSales ? row.sales / totalSales - changeBase.sales / changeTotalSales : 0, shareUnitsChange: changeTotalUnits ? row.units / totalUnits - changeBase.units / changeTotalUnits : 0, salesChange: changeText(row.sales, changeBase.sales), unitsChange: changeText(row.units, changeBase.units), rankMom, rankYoy, momShareSales: totalSales && [...momGroups.values()].reduce((total, item) => total + item.sales, 0) ? row.sales / totalSales - mom.sales / [...momGroups.values()].reduce((total, item) => total + item.sales, 0) : 0, momShareUnits: totalUnits && [...momGroups.values()].reduce((total, item) => total + item.units, 0) ? row.units / totalUnits - mom.units / [...momGroups.values()].reduce((total, item) => total + item.units, 0) : 0, yoyShareSales: totalSales && [...yoyGroups.values()].reduce((total, item) => total + item.sales, 0) ? row.sales / totalSales - yoy.sales / [...yoyGroups.values()].reduce((total, item) => total + item.sales, 0) : 0, yoyShareUnits: totalUnits && [...yoyGroups.values()].reduce((total, item) => total + item.units, 0) ? row.units / totalUnits - yoy.units / [...yoyGroups.values()].reduce((total, item) => total + item.units, 0) : 0 };
+    });
+    body.innerHTML = rows.map(row => `<tr><td>${row.rank}</td><td><b>${escapeHtml(row.brand)}</b></td><td>${money(row.sales)}</td><td>${count(row.units)}</td><td>${percent(row.salesShare)}</td><td>${percent(row.unitsShare)}</td><td>${pointChangeText(0, -row.shareSalesChange)}</td><td>${pointChangeText(0, -row.shareUnitsChange)}</td><td>${row.salesChange}</td><td>${row.unitsChange}</td><td>${row.rankMom}</td><td>${row.rankYoy}</td></tr>`).join('');
+    const km = rows.find(row => text(row.brand).toLowerCase() === 'kemimoto') || rows[0];
+    const summary = document.getElementById('brandCompetitionSummary');
+    if (summary && km) summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} · 合计：</b>KEMIMOTO销售额排名第 <strong>${km.rank}</strong>，销售额市占 <strong>${percent(km.salesShare)}</strong>；销量排名第 <strong>${currentRank.get(km.brand)}</strong>，销量市占 <strong>${percent(km.unitsShare)}</strong>。销售额环比 <strong>${changeText(km.sales, (momGroups.get(km.brand) || {}).sales || 0)}</strong>，销量环比 <strong>${changeText(km.units, (momGroups.get(km.brand) || {}).units || 0)}</strong>。`;
+    const period = state.brandPeriod === 'yoy' ? '同比' : '环比';
+    ['brandSalesShareChangeHeading', 'brandUnitsShareChangeHeading', 'brandSalesChangeHeading', 'brandUnitsChangeHeading'].forEach(id => { const heading = document.getElementById(id); if (heading) heading.textContent = heading.textContent.replace(/环比|同比/, period); });
+  }
+
+  function groupBrands(rows) {
+    const map = new Map();
+    rows.forEach(row => {
+      const brand = text(row.brand);
+      if (!brand) return;
+      const item = map.get(brand) || { brand, sales: 0, units: 0 };
+      item.sales += number(row.market_sales);
+      item.units += number(row.market_units);
+      map.set(brand, item);
+    });
+    return map;
   }
 
   function aggregateKm(rows, month) {
@@ -607,8 +749,10 @@
       const data = { market: coreGet(0), km: coreGet(1), budget: [], category: [], vehicleShare: [], aba: [], opportunity: [], fbt: [], complaints: [] };
       const coreMonth = latestMonth([data.market, data.km]);
       data.month = coreMonth;
+      state.lastData = data;
       renderOverview(data);
-      renderBrandTop5(data);
+      renderMarketOverview(data);
+      renderBrandCompetition(data);
       renderBudget(data);
       renderCategories(data);
       renderSearch(data);
@@ -635,8 +779,10 @@
       if (state.lastKey === key) return;
       state.lastKey = key;
       data.month = month;
+      state.lastData = data;
       renderOverview(data);
-      renderBrandTop5(data);
+      renderMarketOverview(data);
+      renderBrandCompetition(data);
       renderBudget(data);
       renderCategories(data);
       renderSearch(data);
@@ -658,6 +804,18 @@
 
   document.addEventListener('click', event => {
     if (event.target.closest('[data-open]')) schedule();
+    const trendButton = event.target.closest('[data-trend-metric]');
+    if (trendButton) {
+      state.trendMetric = trendButton.dataset.trendMetric || 'sales';
+      document.querySelectorAll('[data-trend-metric]').forEach(button => button.classList.toggle('active', button === trendButton));
+      if (state.lastData) renderMarketTrend(state.lastData);
+    }
+    const brandButton = event.target.closest('[data-brand-period]');
+    if (brandButton) {
+      state.brandPeriod = brandButton.dataset.brandPeriod || 'mom';
+      document.querySelectorAll('[data-brand-period]').forEach(button => button.classList.toggle('active', button === brandButton));
+      if (state.lastData) renderBrandCompetition(state.lastData);
+    }
   });
   const title = document.getElementById('vehicleTitle');
   if (title) new MutationObserver(schedule).observe(title, { childList: true, subtree: true, characterData: true });
