@@ -195,9 +195,8 @@
       .find(card => text(card.querySelector('h2')?.textContent).includes('子车型 / 年款'));
     const body = section?.querySelector('tbody');
     if (!body) return;
-    const sourceRows = rowsAtMonth(data.vehicleShare, data.month).length
-      ? rowsAtMonth(data.vehicleShare, data.month)
-      : rowsAtMonth(data.market, data.month).filter(row => row.vehicle_level || row.model_year);
+    const marketRows = rowsAtMonth(data.market, data.month).filter(row => row.vehicle_level || row.model_year);
+    const sourceRows = marketRows.length ? marketRows : rowsAtMonth(data.vehicleShare, data.month);
     if (!sourceRows.length) {
       body.innerHTML = '<tr><td colspan="8" class="placeholder">当前月份市场表未识别到二级/三级车型或年款字段</td></tr>';
       return;
@@ -242,9 +241,8 @@
   }
 
   function renderCategories(data) {
-    const rows = rowsAtMonth(data.category, data.month).length
-      ? rowsAtMonth(data.category, data.month)
-      : rowsAtMonth(data.market, data.month).filter(row => row.category_name);
+    const marketRows = rowsAtMonth(data.market, data.month).filter(row => row.category_name);
+    const rows = marketRows.length ? marketRows : rowsAtMonth(data.category, data.month);
     const target = document.getElementById('categoryRows');
     if (!target) return;
     if (!rows.length) {
