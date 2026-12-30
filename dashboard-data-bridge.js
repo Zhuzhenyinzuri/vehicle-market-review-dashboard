@@ -2,7 +2,7 @@
   const config = window.SUPABASE_CONFIG;
   if (!config) return;
 
-  const state = { loading: false, lastKey: '', timer: null, lastData: null, trendMetric: 'sales', brandPeriod: 'mom', categoryVehicleLevel: '' };
+  const state = { loading: false, lastKey: '', timer: null, lastData: null, trendMetric: 'sales', brandPeriod: 'mom', searchPeriod: 'mom', categoryVehicleLevel: '' };
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
@@ -625,6 +625,20 @@
       const className = current < previous ? 'positive' : 'negative';
       return `<span class="${className}">${direction}${compactRank(Math.abs(current - previous))}</span>`;
     };
+    const period = state.searchPeriod === 'yoy' ? 'yoy' : 'mom';
+    const periodLabel = period === 'yoy' ? '同比' : '环比';
+    const compareMonthValue = compareMonth(data.month, period);
+    const priorKm = aggregateKm(data.km, compareMonthValue);
+    const currentCvr = km.traffic ? km.units / km.traffic : null;
+    const priorCvr = priorKm.traffic ? priorKm.units / priorKm.traffic : null;
+    const currentAdRate = km.sales ? km.adSpend / km.sales : null;
+    const priorAdRate = priorKm.sales ? priorKm.adSpend / priorKm.sales : null;
+    const periodMode = document.getElementById('searchPeriodMode');
+    if (periodMode) {
+      periodMode.querySelectorAll('[data-search-period]').forEach(button => {
+        button.classList.toggle('active', button.dataset.searchPeriod === period);
+      });
+    }
     let summary = document.getElementById('trafficSummary');
     if (!summary) {
       summary = document.createElement('div');
@@ -632,13 +646,12 @@
       summary.className = 'kpis section';
       document.getElementById('tab-search')?.prepend(summary);
     }
-    const cvr = km.traffic ? km.units / km.traffic : null;
     summary.innerHTML = [
-      ['流量', count(km.traffic)],
-      ['转化率', cvr == null ? '待补充' : percent(cvr)],
-      ['广告花费', money(km.adSpend)],
-      ['广告费率', km.sales ? percent(km.adSpend / km.sales) : '待补充']
-    ].map(([label, value]) => `<div class="card kpi"><div class="label">${label}</div><div class="value">${value}</div></div>`).join('');
+      ['流量', count(km.traffic), changeText(km.traffic, priorKm.traffic)],
+      ['转化率', currentCvr == null ? '待补充' : percent(currentCvr), currentCvr == null || priorCvr == null ? '—' : changeText(currentCvr, priorCvr)],
+      ['广告花费', money(km.adSpend), changeText(km.adSpend, priorKm.adSpend)],
+      ['广告费率', currentAdRate == null ? '待补充' : percent(currentAdRate), currentAdRate == null || priorAdRate == null ? '—' : changeText(currentAdRate, priorAdRate)]
+    ].map(([label, value, change]) => `<div class="card kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="metric-compare"><b>${periodLabel}</b>：${change}</div></div>`).join('');
 
     const keywordGrid = document.querySelectorAll('#tab-search .keyword-grid .small .placeholder');
     const keywordCount = new Set(opportunityRows.map(row => text(row.keyword)).filter(Boolean)).size;
@@ -899,6 +912,12 @@
       state.trendMetric = trendButton.dataset.trendMetric || 'sales';
       document.querySelectorAll('[data-trend-metric]').forEach(button => button.classList.toggle('active', button === trendButton));
       if (state.lastData) renderMarketTrend(state.lastData);
+    }
+    const searchPeriodButton = event.target.closest('[data-search-period]');
+    if (searchPeriodButton) {
+      state.searchPeriod = searchPeriodButton.dataset.searchPeriod || 'mom';
+      document.querySelectorAll('[data-search-period]').forEach(button => button.classList.toggle('active', button === searchPeriodButton));
+      if (state.lastData) renderSearch(state.lastData);
     }
     const brandButton = event.target.closest('[data-brand-period]');
     if (brandButton) {
