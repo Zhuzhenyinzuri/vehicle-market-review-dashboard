@@ -788,14 +788,26 @@
       });
       return groups;
     };
-    const categoryUnits = marketUnitsByCategory(currentMarket.rows);
+    const currentCategoryRows = rowsAtMonth(data.category, data.month);
+    const priorCategoryRows = rowsAtMonth(data.category, yoyMonth);
+    const categorySourceRows = currentCategoryRows.length ? currentCategoryRows : currentMarket.rows;
+    const priorCategorySourceRows = priorCategoryRows.length ? priorCategoryRows : priorMarket.rows;
+    const categoryUnits = marketUnitsByCategory(categorySourceRows);
+    const categoryTotalUnits = sum(categorySourceRows, 'market_units') || currentMarket.units;
+    const priorCategoryTotalUnits = sum(priorCategorySourceRows, 'market_units') || priorMarket.units;
+    const unitsForCategory = name => {
+      const key = normalizeKey(name);
+      if (categoryUnits.has(key)) return categoryUnits.get(key);
+      const match = [...categoryUnits.entries()].find(([candidate]) => candidate.includes(key) || key.includes(candidate));
+      return match ? match[1] : 0;
+    };
     const categoryCounts = groupCounts(complaints, complaintCategory);
     const categoryCards = [...categoryCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, complaintCount]) => ({
       name,
       complaintCount,
-      units: categoryUnits.get(normalizeKey(name)) || 0
+      units: unitsForCategory(name)
     }));
-    categoryCards.push({ name: '三级品类合计', complaintCount: complaints.length, units: currentMarket.units });
+    categoryCards.push({ name: '三级品类合计', complaintCount: complaints.length, units: categoryTotalUnits });
     const labelCounts = groupCounts(complaints, complaintLabel);
     const priorLabelCounts = groupCounts(priorComplaints, complaintLabel);
     const labelTotal = complaints.length || 1;
@@ -840,11 +852,12 @@
     }
     const cardHtml = categoryCards.map(card => {
       const rate = card.units > 0 ? card.complaintCount / card.units : null;
-      const yoyRate = card.name === '三级品类合计' && priorMarket.units > 0
-        ? priorComplaints.length / priorMarket.units
+      const yoyRate = card.name === '三级品类合计' && priorCategoryTotalUnits > 0
+        ? priorComplaints.length / priorCategoryTotalUnits
         : null;
       const change = rate != null && yoyRate != null ? pointChangeText(rate, yoyRate) : '—';
-      return `<div class="refund-kpi-card"><div class="refund-kpi-name">${escapeHtml(card.name)}</div><div class="refund-kpi-value">${rate == null ? '待补充' : percent(rate)}</div><div class="refund-kpi-meta">客诉 ${count(card.complaintCount)} / 销量 ${count(card.units)}　<span>同比 ${change}</span></div></div>`;
+      const unitsText = card.units > 0 ? count(card.units) : '待补充';
+      return `<div class="refund-kpi-card"><div class="refund-kpi-name">${escapeHtml(card.name)}</div><div class="refund-kpi-value">${rate == null ? '待补充' : percent(rate)}</div><div class="refund-kpi-meta">客诉 ${count(card.complaintCount)} / 销量 ${unitsText}　<span>同比 ${change}</span></div></div>`;
     }).join('');
     const labelTable = labelRows.length ? labelRows.map(([label, value]) => {
       const prior = priorLabelCounts.get(label) || 0;
