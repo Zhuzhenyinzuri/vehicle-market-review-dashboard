@@ -197,6 +197,11 @@
       if (value >= 1000) return '$' + Math.round(value / 1000) + 'K';
       return '$' + Math.round(value).toLocaleString('en-US');
     };
+    const metricLabel = metric === 'units' ? '销量' : metric === 'asp' ? '平均价格' : '销售额';
+    const title = document.querySelector('#marketTrendCard h2');
+    const note = document.querySelector('#marketTrendCard .note');
+    if (title) title.textContent = `市场与KEMIMOTO${metricLabel}趋势`;
+    if (note) note.textContent = '按月份比较市场与 KEMIMOTO，节点直接标注数值';
     const width = 760;
     const height = 285;
     const left = 48;
@@ -206,29 +211,34 @@
     const plotWidth = width - left - right;
     const plotHeight = height - top - bottom;
     const baseline = top + plotHeight;
-    const maxValue = Math.max(...marketSeries, ...kmSeries, 1);
-    const groupWidth = plotWidth / months.length;
-    const barWidth = Math.min(20, groupWidth * 0.27);
-    const yFor = value => baseline - (value / maxValue) * plotHeight;
+    const allValues = marketSeries.concat(kmSeries);
+    const rawMin = Math.min(...allValues);
+    const rawMax = Math.max(...allValues);
+    const span = Math.max(rawMax - rawMin, 1);
+    const scaleMin = Math.max(0, rawMin - span * 0.08);
+    const scaleMax = rawMax + span * 0.08;
+    const yFor = value => top + (1 - (value - scaleMin) / (scaleMax - scaleMin)) * plotHeight;
     const grid = [0, 0.25, 0.5, 0.75, 1].map(ratio => {
       const y = baseline - ratio * plotHeight;
-      return `<line class="chart-grid" x1="${left}" y1="${y.toFixed(1)}" x2="${(width - right).toFixed(1)}" y2="${y.toFixed(1)}"/><text class="chart-label" x="${left - 7}" y="${(y + 4).toFixed(1)}" text-anchor="end">${formatValue(maxValue * ratio)}</text>`;
+      const value = scaleMin + (scaleMax - scaleMin) * ratio;
+      return `<line class="chart-grid" x1="${left}" y1="${y.toFixed(1)}" x2="${(width - right).toFixed(1)}" y2="${y.toFixed(1)}"/><text class="chart-label" x="${left - 7}" y="${(y + 4).toFixed(1)}" text-anchor="end">${formatValue(value)}</text>`;
     }).join('');
-    const bars = months.map((month, index) => {
-      const groupX = left + index * groupWidth;
-      const center = groupX + groupWidth / 2;
-      const marketX = center - barWidth - 2;
-      const kmX = center + 2;
+    const xFor = index => left + index * plotWidth / Math.max(months.length - 1, 1);
+    const marketPoints = marketSeries.map((value, index) => `${xFor(index).toFixed(1)},${yFor(value).toFixed(1)}`).join(' ');
+    const kmPoints = kmSeries.map((value, index) => `${xFor(index).toFixed(1)},${yFor(value).toFixed(1)}`).join(' ');
+    const labelY = value => Math.max(top + 11, Math.min(baseline - 5, yFor(value) - 8));
+    const labelsAndPoints = months.map((month, index) => {
+      const x = xFor(index);
       const marketY = yFor(marketSeries[index]);
       const kmY = yFor(kmSeries[index]);
-      const marketHeight = Math.max(1, baseline - marketY);
-      const kmHeight = Math.max(1, baseline - kmY);
-      const labelY = value => Math.max(top + 11, yFor(value) - 5);
-      return `<rect x="${marketX.toFixed(1)}" y="${marketY.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${marketHeight.toFixed(1)}" rx="3" fill="#3267d6"/><text class="chart-value" x="${(marketX + barWidth / 2).toFixed(1)}" y="${labelY(marketSeries[index]).toFixed(1)}" text-anchor="middle">${formatValue(marketSeries[index])}</text><rect x="${kmX.toFixed(1)}" y="${kmY.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${kmHeight.toFixed(1)}" rx="3" fill="#e38a00"/><text class="chart-value" x="${(kmX + barWidth / 2).toFixed(1)}" y="${labelY(kmSeries[index]).toFixed(1)}" text-anchor="middle">${formatValue(kmSeries[index])}</text><text class="chart-label" x="${center.toFixed(1)}" y="${height - 18}" text-anchor="middle">${month.slice(2)}</text>`;
+      const monthLabel = index % 2 === 0 || index === months.length - 1
+        ? `<text class="chart-label" x="${x.toFixed(1)}" y="${height - 18}" text-anchor="middle">${month.slice(2)}</text>`
+        : '';
+      return `${monthLabel}<circle cx="${x.toFixed(1)}" cy="${marketY.toFixed(1)}" r="3.4" fill="#3267d6"/><circle cx="${x.toFixed(1)}" cy="${kmY.toFixed(1)}" r="3.4" fill="#e38a00"/><text class="chart-value" x="${(x - 1).toFixed(1)}" y="${labelY(marketSeries[index]).toFixed(1)}" text-anchor="middle" fill="#3267d6">${formatValue(marketSeries[index])}</text><text class="chart-value" x="${(x + 1).toFixed(1)}" y="${labelY(kmSeries[index]).toFixed(1)}" text-anchor="middle" fill="#e38a00">${formatValue(kmSeries[index])}</text>`;
     }).join('');
     svg.setAttribute('preserveAspectRatio', 'none');
-    svg.setAttribute('aria-label', `市场与KM${metric === 'units' ? '销量' : metric === 'asp' ? '平均价格' : '销售额'}月度对比图，已接入${months.length}个月数据`);
-    svg.innerHTML = `<line class="chart-axis" x1="${left}" y1="${top}" x2="${left}" y2="${baseline}"/><line class="chart-axis" x1="${left}" y1="${baseline}" x2="${width - right}" y2="${baseline}"/>${grid}${bars}`;
+    svg.setAttribute('aria-label', `市场与KEMIMOTO${metricLabel}趋势图，已接入${months.length}个月数据`);
+    svg.innerHTML = `<line class="chart-axis" x1="${left}" y1="${top}" x2="${left}" y2="${baseline}"/><line class="chart-axis" x1="${left}" y1="${baseline}" x2="${width - right}" y2="${baseline}"/>${grid}<polyline points="${marketPoints}" fill="none" stroke="#3267d6" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><polyline points="${kmPoints}" fill="none" stroke="#e38a00" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${labelsAndPoints}`;
     if (empty) empty.remove();
   }
 
