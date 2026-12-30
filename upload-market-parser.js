@@ -53,6 +53,8 @@ window.parseMarketWorkbook = function (wb, selectedMonth) {
     if (!columns.length) return;
     const brand = pick(row, brandAliases);
     const vehicleLevel = pick(row, ['二级车型', '三级车型', '车型', 'Vehicle Level', 'Vehicle']);
+    const modelYear = pick(row, ['年款', '年份', 'Model Year', 'model_year']);
+    const categoryLevel = pick(row, ['品类层级', 'Category Level', 'category_level']);
     const category = pick(row, ['三级品类', '品类', 'Category', 'category_name']);
     columns.forEach(({ key, month }) => {
       const mapKey = `${asin}@@${month}`;
@@ -61,6 +63,8 @@ window.parseMarketWorkbook = function (wb, selectedMonth) {
       };
       if (brand != null && String(brand).trim()) current.brand = String(brand).trim();
       if (vehicleLevel != null && current.vehicle_level == null) current.vehicle_level = vehicleLevel;
+      if (modelYear != null && current.model_year == null) current.model_year = modelYear;
+      if (categoryLevel != null && current.category_level == null) current.category_level = categoryLevel;
       if (category != null && current.category_name == null) current.category_name = category;
       current[type === 'sales' ? 'market_sales' : 'market_units'] = toNumber(row[key]);
       monthlyMap.set(mapKey, current);
