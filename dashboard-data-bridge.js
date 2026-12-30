@@ -220,7 +220,7 @@
     const currentRank = rankMap(currentGroups);
     const momRank = rankMap(momGroups);
     const yoyRank = rankMap(yoyGroups);
-    const rows = [...currentGroups.values()].sort((a, b) => b.sales - a.sales).map(row => {
+    const rows = [...currentGroups.values()].sort((a, b) => b.sales - a.sales).slice(0, 10).map(row => {
       const old = previousGroups.get(row.brand) || { sales: 0, units: 0 };
       const mom = momGroups.get(row.brand) || { sales: 0, units: 0 };
       const yoy = yoyGroups.get(row.brand) || { sales: 0, units: 0 };
