@@ -385,7 +385,7 @@
       ]);
       const get = index => dataSets[index].status === 'fulfilled' ? dataSets[index].value : [];
       const data = { market: get(0), km: get(1), budget: get(2), category: get(3), vehicleShare: get(4), aba: get(5), opportunity: get(6), fbt: get(7), complaints: get(8) };
-      const month = latestMonth([data.market, data.km, data.budget, data.category, data.vehicleShare, data.aba, data.opportunity, data.fbt, data.complaints]);
+      const month = latestMonth([data.market].filter(group => group.length).concat([data.km, data.budget, data.category, data.vehicleShare, data.aba, data.opportunity, data.fbt, data.complaints]));
       const key = vehicle.id + ':' + month + ':' + data.market.length + ':' + data.km.length;
       if (state.lastKey === key) return;
       state.lastKey = key;
