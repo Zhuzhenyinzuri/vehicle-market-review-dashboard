@@ -363,6 +363,7 @@
       return aRank - bRank;
     });
     const opportunityRows = dedupeByKeyword(opportunities).sort((a, b) => number(b.search_volume) - number(a.search_volume));
+    const abaByKeyword = new Map(aba.map(row => [text(row.keyword).toLowerCase(), row]));
     let summary = document.getElementById('trafficSummary');
     if (!summary) {
       summary = document.createElement('div');
@@ -388,13 +389,15 @@
     const tables = document.querySelectorAll('#tab-search table.table');
     const top3Body = tables[0]?.tBodies[0];
     if (top3Body) {
-      top3Body.innerHTML = aba.length ? aba.slice(0, 40).map(row => {
+      const top3Rows = opportunityRows.length ? opportunityRows : aba;
+      top3Body.innerHTML = top3Rows.length ? top3Rows.slice(0, 40).map(row => {
+        const productSource = abaByKeyword.get(text(row.keyword).toLowerCase()) || row;
         const products = [1, 2, 3].map(index => ({
-          asin: text(row[`asin_${index}`]),
-          title: text(row[`title_${index}`]),
-          click: row[`click_share_${index}`],
-          conversion: row[`conversion_share_${index}`],
-          brand: text(row[`brand_${index}`])
+          asin: text(productSource[`asin_${index}`]),
+          title: text(productSource[`title_${index}`]),
+          click: productSource[`click_share_${index}`],
+          conversion: productSource[`conversion_share_${index}`],
+          brand: text(productSource[`brand_${index}`])
         }));
         const kmSlots = products.filter(product => /kemimoto/i.test(`${product.brand} ${product.title}`)).length;
         const productCell = product => product.asin || product.title
@@ -402,7 +405,7 @@
           : '<span class="placeholder">待补充</span>';
         const totalClick = products.reduce((sumValue, product) => sumValue + (Math.abs(number(product.click)) <= 1 ? number(product.click) * 100 : number(product.click)), 0);
         const totalConversion = products.reduce((sumValue, product) => sumValue + (Math.abs(number(product.conversion)) <= 1 ? number(product.conversion) * 100 : number(product.conversion)), 0);
-        const rank = number(row.search_frequency_rank) || number(row.search_volume);
+        const rank = number(row.search_volume) || number(row.search_frequency_rank);
         return `<tr><td><b>${escapeHtml(row.keyword)}</b><br><span class="note">KM占Top3 ${kmSlots}个坑位</span></td><td>${rank ? count(rank) : '—'}</td><td>${escapeHtml(row.trend_90d || row.trend_180d || '—')}</td><td>—</td><td>${totalClick ? totalClick.toFixed(1) + '%' : '—'}</td><td>${totalConversion ? totalConversion.toFixed(1) + '%' : '—'}</td><td>${productCell(products[0])}</td><td>${productCell(products[1])}</td><td>${productCell(products[2])}</td></tr>`;
       }).join('') : '<tr><td colspan="9" class="placeholder">当前月份未上传 ABA 搜索结果与 Top3 商品位数据</td></tr>';
     }
