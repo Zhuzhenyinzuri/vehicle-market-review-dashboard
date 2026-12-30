@@ -407,51 +407,45 @@
     const marketRows = rowsAtMonth(data.market, data.month).filter(row => row.vehicle_level || row.model_year);
     const sourceRows = marketRows.length ? marketRows : rowsAtMonth(data.vehicleShare, data.month);
     if (!sourceRows.length) {
-      body.innerHTML = '<tr><td colspan="8" class="placeholder">当前月份市场表未识别到二级/三级车型或年款字段</td></tr>';
+      body.innerHTML = '<tr><td colspan="13" class="placeholder">当前月份市场表未识别到二级/三级车型或年款字段</td></tr>';
       return;
     }
     const groupKey = row => [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ') || '未分类';
-    const priorMonth = data.month ? `${Number(data.month.slice(0, 4)) - 1}-${data.month.slice(5, 7)}` : '';
-    const priorMarketRows = rowsAtMonth(data.market, priorMonth).filter(row => row.vehicle_level || row.model_year);
-    const priorByGroup = new Map();
-    priorMarketRows.forEach(row => {
-      const key = groupKey(row);
-      const current = priorByGroup.get(key) || { market_sales: 0, km_sales: 0, km_rows: 0 };
-      current.market_sales += number(row.market_sales);
-      current.km_sales += number(row.km_sales);
-      if (number(row.km_sales) > 0) current.km_rows += 1;
-      priorByGroup.set(key, current);
-    });
-    const groups = new Map();
-    sourceRows.forEach(row => {
-      const key = groupKey(row);
-      const current = groups.get(key) || { name: key, market_sales: 0, market_units: 0, km_sales: 0, km_units: 0, rows: [] };
-      current.market_sales += number(row.market_sales);
-      current.market_units += number(row.market_units);
-      current.km_sales += number(row.km_sales);
-      current.km_units += number(row.km_units);
-      current.rows.push(row);
-      groups.set(key, current);
-    });
-    body.innerHTML = [...groups.values()].sort((a, b) => b.market_sales - a.market_sales).slice(0, 20)
+    const buildMap = rows => {
+      const map = new Map();
+      rows.forEach(row => {
+        const key = groupKey(row);
+        const current = map.get(key) || { market_sales: 0, market_units: 0, km_sales: 0, km_units: 0 };
+        current.market_sales += number(row.market_sales);
+        current.market_units += number(row.market_units);
+        current.km_sales += number(row.km_sales);
+        current.km_units += number(row.km_units);
+        map.set(key, current);
+      });
+      return map;
+    };
+    const priorMonth = previousMonth(data.month);
+    const yoyMonth = data.month ? `${Number(data.month.slice(0, 4)) - 1}-${data.month.slice(5, 7)}` : '';
+    const priorByGroup = buildMap(rowsAtMonth(data.market, priorMonth).filter(row => row.vehicle_level || row.model_year));
+    const yoyByGroup = buildMap(rowsAtMonth(data.market, yoyMonth).filter(row => row.vehicle_level || row.model_year));
+    const groups = buildMap(sourceRows);
+    body.innerHTML = [...groups.entries()]
+      .map(([name, row]) => ({ name, ...row }))
+      .sort((a, b) => b.market_sales - a.market_sales)
+      .slice(0, 20)
       .map(row => {
         const prior = priorByGroup.get(row.name);
-        const marketYoy = prior?.market_sales > 0 && row.market_sales > 0
-          ? percent(row.market_sales / prior.market_sales - 1)
-          : '—';
+        const yoy = yoyByGroup.get(row.name);
+        const marketMom = prior?.market_sales > 0 && row.market_sales > 0 ? percent(row.market_sales / prior.market_sales - 1) : '—';
+        const marketYoy = yoy?.market_sales > 0 && row.market_sales > 0 ? percent(row.market_sales / yoy.market_sales - 1) : '—';
+        const kmMom = prior?.km_sales > 0 && row.km_sales > 0 ? percent(row.km_sales / prior.km_sales - 1) : '—';
         const currentShare = row.market_sales > 0 ? row.km_sales / row.market_sales : null;
-        const priorShare = prior?.market_sales > 0 && prior.km_rows > 0 ? prior.km_sales / prior.market_sales : null;
-        const shareYoy = currentShare != null && priorShare != null
-          ? percent(currentShare - priorShare)
-          : '—';
-        const coverageCategories = uniqueCount(
-          row.rows.filter(item => number(item.km_sales) > 0),
-          'category_name'
-        ) || uniqueCount(
-          row.rows.filter(item => number(item.km_sales) > 0),
-          'category_level'
-        );
-        return `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>${marketYoy}</td><td>${money(row.km_sales)}</td><td>${currentShare != null ? percent(currentShare) : '待补充'}</td><td>${shareYoy}</td><td>${coverageCategories ? count(coverageCategories) : '0'}</td><td><span class="status">已接入</span></td></tr>`;
+        const priorShare = prior?.market_sales > 0 ? prior.km_sales / prior.market_sales : null;
+        const shareMom = currentShare != null && priorShare != null ? percent(currentShare - priorShare) : '—';
+        const unitsShare = row.market_units > 0 ? row.km_units / row.market_units : null;
+        const groupedRows = sourceRows.filter(item => groupKey(item) === row.name && number(item.km_sales) > 0);
+        const coverageCategories = uniqueCount(groupedRows, 'category_name') || uniqueCount(groupedRows, 'category_level');
+        return `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>${marketMom}</td><td>${marketYoy}</td><td>${money(row.km_sales)}</td><td>${kmMom}</td><td>${currentShare != null ? percent(currentShare) : '待补充'}</td><td>${shareMom}</td><td>${count(row.market_units)}</td><td>${count(row.km_units)}</td><td>${unitsShare != null ? percent(unitsShare) : '待补充'}</td><td>${coverageCategories ? count(coverageCategories) : '0'}</td><td><span class="status">已接入</span></td></tr>`;
       }).join('');
   }
 
@@ -581,6 +575,46 @@
     });
     const opportunityRows = dedupeByKeyword(opportunities).sort((a, b) => number(b.search_volume) - number(a.search_volume));
     const abaByKeyword = new Map(aba.map(row => [text(row.keyword).toLowerCase(), row]));
+    const abaHistory = new Map();
+    data.aba.forEach(row => {
+      const key = text(row.keyword).toLowerCase();
+      const rank = number(row.search_frequency_rank);
+      if (!key || !rank) return;
+      const history = abaHistory.get(key) || [];
+      history.push({ month: monthOf(row), rank });
+      abaHistory.set(key, history);
+    });
+    abaHistory.forEach(history => history.sort((a, b) => a.month.localeCompare(b.month)));
+    const compactRank = value => number(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
+    const renderRankTrend = keyword => {
+      const history = (abaHistory.get(text(keyword).toLowerCase()) || []).slice(-4);
+      if (!history.length) return '<span class="placeholder">—</span>';
+      const width = 180;
+      const height = 70;
+      const left = 8;
+      const right = 8;
+      const top = 10;
+      const bottom = 14;
+      const minRank = Math.min(...history.map(item => item.rank));
+      const maxRank = Math.max(...history.map(item => item.rank));
+      const span = Math.max(maxRank - minRank, 1);
+      const x = index => left + (width - left - right) * index / Math.max(history.length - 1, 1);
+      const y = rank => top + (height - top - bottom) * ((rank - minRank) / span);
+      const points = history.map((item, index) => `${x(index).toFixed(1)},${y(item.rank).toFixed(1)}`).join(' ');
+      const dots = history.map((item, index) => `<circle cx="${x(index).toFixed(1)}" cy="${y(item.rank).toFixed(1)}" r="3" fill="#fff" stroke="#3698f2" stroke-width="1.5"/>`).join('');
+      const current = history[history.length - 1];
+      return `<svg class="rank-trend" viewBox="0 0 ${width} ${height}" role="img" aria-label="搜索词排名趋势"><line class="chart-grid" x1="${left}" y1="${height - bottom}" x2="${width - right}" y2="${height - bottom}"/><polyline points="${points}" fill="none" stroke="#3698f2" stroke-width="2"/>${dots}<text class="chart-label" x="${width - right}" y="${Math.max(top + 9, y(current.rank) - 6).toFixed(1)}" text-anchor="end">${compactRank(current.rank)}</text></svg>`;
+    };
+    const renderRankChange = keyword => {
+      const history = abaHistory.get(text(keyword).toLowerCase()) || [];
+      if (history.length < 2) return '—';
+      const previous = history[history.length - 2].rank;
+      const current = history[history.length - 1].rank;
+      if (current === previous) return '—';
+      const direction = current < previous ? '↑ 提升 ' : '↓ 下降 ';
+      const className = current < previous ? 'positive' : 'negative';
+      return `<span class="${className}">${direction}${compactRank(Math.abs(current - previous))}</span>`;
+    };
     let summary = document.getElementById('trafficSummary');
     if (!summary) {
       summary = document.createElement('div');
@@ -606,9 +640,10 @@
     const tables = document.querySelectorAll('#tab-search table.table');
     const top3Body = tables[0]?.tBodies[0];
     if (top3Body) {
-      const top3Rows = opportunityRows.length ? opportunityRows : aba;
-      top3Body.innerHTML = top3Rows.length ? top3Rows.slice(0, 40).map(row => {
-        const productSource = abaByKeyword.get(text(row.keyword).toLowerCase()) || row;
+      const top3Rows = (aba.length ? aba : opportunityRows).slice(0, 40);
+      top3Body.innerHTML = top3Rows.length ? top3Rows.map(row => {
+        const keyword = text(row.keyword);
+        const productSource = abaByKeyword.get(keyword.toLowerCase()) || row;
         const products = [1, 2, 3].map(index => ({
           asin: text(productSource[`asin_${index}`]),
           title: text(productSource[`title_${index}`]),
@@ -617,13 +652,15 @@
           brand: text(productSource[`brand_${index}`])
         }));
         const kmSlots = products.filter(product => /kemimoto/i.test(`${product.brand} ${product.title}`)).length;
-        const productCell = product => product.asin || product.title
-          ? `<div class="item"><b>${escapeHtml(product.title || product.brand || '商品')}</b><span>ASIN：${escapeHtml(product.asin || '—')}　点击：${formatShare(product.click)}　转化：${formatShare(product.conversion)}</span></div>`
-          : '<span class="placeholder">待补充</span>';
+        const productCell = product => {
+          if (!product.asin && !product.title) return '<span class="placeholder">待补充</span>';
+          const isKm = /kemimoto/i.test(`${product.brand} ${product.title}`);
+          return `<div class="search-product-cell${isKm ? ' km-product' : ''}"><span class="product-brand-badge">${isKm ? 'KM' : escapeHtml((product.brand || '竞品').slice(0, 2).toUpperCase())}</span><div><b>${escapeHtml(product.title || product.brand || '商品')}</b><span>ASIN：${escapeHtml(product.asin || '—')}　点击：${formatShare(product.click)}　转化：${formatShare(product.conversion)}</span></div></div>`;
+        };
         const totalClick = products.reduce((sumValue, product) => sumValue + (Math.abs(number(product.click)) <= 1 ? number(product.click) * 100 : number(product.click)), 0);
         const totalConversion = products.reduce((sumValue, product) => sumValue + (Math.abs(number(product.conversion)) <= 1 ? number(product.conversion) * 100 : number(product.conversion)), 0);
-        const rank = number(row.search_volume) || number(row.search_frequency_rank);
-        return `<tr><td><b>${escapeHtml(row.keyword)}</b><br><span class="note">KM占Top3 ${kmSlots}个坑位</span></td><td>${rank ? count(rank) : '—'}</td><td>${escapeHtml(row.trend_90d || row.trend_180d || '—')}</td><td>—</td><td>${totalClick ? totalClick.toFixed(1) + '%' : '—'}</td><td>${totalConversion ? totalConversion.toFixed(1) + '%' : '—'}</td><td>${productCell(products[0])}</td><td>${productCell(products[1])}</td><td>${productCell(products[2])}</td></tr>`;
+        const rank = number(productSource.search_frequency_rank) || number(row.search_frequency_rank) || number(row.search_volume);
+        return `<tr><td><b>${escapeHtml(keyword)}</b><br><span class="note">KM占Top3 ${kmSlots}个坑位</span></td><td>${rank ? compactRank(rank) : '—'}</td><td>${renderRankTrend(keyword)}</td><td>${renderRankChange(keyword)}</td><td>${totalClick ? totalClick.toFixed(1) + '%' : '—'}</td><td>${totalConversion ? totalConversion.toFixed(1) + '%' : '—'}</td><td>${productCell(products[0])}</td><td>${productCell(products[1])}</td><td>${productCell(products[2])}</td></tr>`;
       }).join('') : '<tr><td colspan="9" class="placeholder">当前月份未上传 ABA 搜索结果与 Top3 商品位数据</td></tr>';
     }
 
@@ -636,6 +673,7 @@
       }).join('') : '<tr><td colspan="9" class="placeholder">当前月份未上传商机探测数据</td></tr>';
     }
   }
+
   function renderOpportunity(data) {
     const grouped = new Map();
     rowsAtMonth(data.opportunity, data.month).forEach(row => {
