@@ -108,6 +108,10 @@
 
     const salesShare = market.sales ? km.sales / market.sales : null;
     const unitShare = market.units ? km.units / market.units : null;
+    const priorMarketSales = yoyValue(data.market, data.month, 'market_sales');
+    const priorMarketUnits = yoyValue(data.market, data.month, 'market_units');
+    const priorKmSales = yoyValue(data.km, data.month, 'sales');
+    const priorKmUnits = yoyValue(data.km, data.month, 'units');
     const values = [
       money(market.sales),
       priorMarketSales && market.sales ? percent(market.sales / priorMarketSales - 1) : '待补充',
@@ -118,10 +122,6 @@
       if (values[index] !== undefined) element.textContent = values[index];
     });
 
-    const priorMarketSales = yoyValue(data.market, data.month, 'market_sales');
-    const priorMarketUnits = yoyValue(data.market, data.month, 'market_units');
-    const priorKmSales = yoyValue(data.km, data.month, 'sales');
-    const priorKmUnits = yoyValue(data.km, data.month, 'units');
     const compare = [
       money(market.sales), money(km.sales),
       priorMarketSales && market.sales ? percent(market.sales / priorMarketSales - 1) : '待补充',
