@@ -207,9 +207,10 @@
     const priorByGroup = new Map();
     priorMarketRows.forEach(row => {
       const key = groupKey(row);
-      const current = priorByGroup.get(key) || { market_sales: 0, km_sales: 0 };
+      const current = priorByGroup.get(key) || { market_sales: 0, km_sales: 0, km_rows: 0 };
       current.market_sales += number(row.market_sales);
       current.km_sales += number(row.km_sales);
+      if (number(row.km_sales) > 0) current.km_rows += 1;
       priorByGroup.set(key, current);
     });
     const groups = new Map();
@@ -230,7 +231,7 @@
           ? percent(row.market_sales / prior.market_sales - 1)
           : '—';
         const currentShare = row.market_sales > 0 ? row.km_sales / row.market_sales : null;
-        const priorShare = prior?.market_sales > 0 ? prior.km_sales / prior.market_sales : null;
+        const priorShare = prior?.market_sales > 0 && prior.km_rows > 0 ? prior.km_sales / prior.market_sales : null;
         const shareYoy = currentShare != null && priorShare != null
           ? percent(currentShare - priorShare)
           : '—';
