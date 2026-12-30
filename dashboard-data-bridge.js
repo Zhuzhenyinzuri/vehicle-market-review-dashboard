@@ -124,10 +124,25 @@
     : previousMonth(month);
   const changeText = (current, prior) => prior > 0 ? `${current / prior - 1 >= 0 ? '+' : ''}${((current / prior - 1) * 100).toFixed(1)}%` : '—';
   const pointChangeText = (current, prior) => `${current - prior >= 0 ? '+' : ''}${((current - prior) * 100).toFixed(1)}个百分点`;
+  const changeClass = (delta, favorable = 'up') => {
+    if (delta == null || delta === 0) return '';
+    const improving = favorable === 'down' ? delta < 0 : delta > 0;
+    return improving ? 'positive' : 'negative';
+  };
+  const changeHtml = (current, prior, favorable = 'up', asPoints = false) => {
+    if (current == null || prior == null) return '<span>—</span>';
+    const delta = asPoints ? current - prior : prior > 0 ? current / prior - 1 : null;
+    if (delta == null) return '<span>—</span>';
+    const display = asPoints
+      ? `${delta >= 0 ? '+' : ''}${(delta * 100).toFixed(1)}个百分点`
+      : `${delta >= 0 ? '+' : ''}${(delta * 100).toFixed(1)}%`;
+    return `<span class="${changeClass(delta, favorable)}">${display}</span>`;
+  };
   const rankText = (current, prior) => {
     if (!prior) return '—';
     const delta = prior - current;
-    return delta === 0 ? '持平' : `${delta > 0 ? '↑' : '↓'}${Math.abs(delta)}`;
+    if (delta === 0) return '持平';
+    return `<span class="${delta > 0 ? 'positive' : 'negative'}">${delta > 0 ? '↑' : '↓'}${Math.abs(delta)}</span>`;
   };
 
   function renderMarketOverview(data) {
@@ -149,20 +164,20 @@
     const summary = document.getElementById('marketOverviewSummary');
     if (summary) summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} · 合计：</b>市场销售额 <strong>${money(market.sales)}</strong>，销量 <strong>${count(market.units)}</strong>；KM销售额 <strong>${money(km.sales)}</strong>，销量 <strong>${count(km.units)}</strong>。KM销售额市占 <strong>${percent(salesShare)}</strong>，销量市占 <strong>${percent(unitsShare)}</strong>。`;
     const metrics = {
-      'market-sales': [money(market.sales), changeText(market.sales, marketMom.sales), changeText(market.sales, marketYoy.sales)],
-      'market-units': [count(market.units), changeText(market.units, marketMom.units), changeText(market.units, marketYoy.units)],
-      'km-sales': [money(km.sales), changeText(km.sales, kmMom.sales), changeText(km.sales, kmYoy.sales)],
-      'km-units': [count(km.units), changeText(km.units, kmMom.units), changeText(km.units, kmYoy.units)],
-      'sales-share': [percent(salesShare), marketMom.sales ? pointChangeText(salesShare, momSalesShare) : '—', marketYoy.sales ? pointChangeText(salesShare, yoySalesShare) : '—'],
-      'units-share': [percent(unitsShare), marketMom.units ? pointChangeText(unitsShare, momUnitsShare) : '—', marketYoy.units ? pointChangeText(unitsShare, yoyUnitsShare) : '—']
+      'market-sales': { value: money(market.sales), mom: changeHtml(market.sales, marketMom.sales), yoy: changeHtml(market.sales, marketYoy.sales) },
+      'market-units': { value: count(market.units), mom: changeHtml(market.units, marketMom.units), yoy: changeHtml(market.units, marketYoy.units) },
+      'km-sales': { value: money(km.sales), mom: changeHtml(km.sales, kmMom.sales), yoy: changeHtml(km.sales, kmYoy.sales) },
+      'km-units': { value: count(km.units), mom: changeHtml(km.units, kmMom.units), yoy: changeHtml(km.units, kmYoy.units) },
+      'sales-share': { value: percent(salesShare), mom: marketMom.sales ? changeHtml(salesShare, momSalesShare, 'up', true) : '<span>—</span>', yoy: marketYoy.sales ? changeHtml(salesShare, yoySalesShare, 'up', true) : '<span>—</span>' },
+      'units-share': { value: percent(unitsShare), mom: marketMom.units ? changeHtml(unitsShare, momUnitsShare, 'up', true) : '<span>—</span>', yoy: marketYoy.units ? changeHtml(unitsShare, yoyUnitsShare, 'up', true) : '<span>—</span>' }
     };
     Object.entries(metrics).forEach(([key, values]) => {
       const card = document.querySelector(`[data-kpi="${key}"]`);
       if (!card) return;
       const value = card.querySelector('.metric-value');
       const compare = card.querySelector('.metric-compare');
-      if (value) value.textContent = values[0];
-      if (compare) compare.innerHTML = `<b>环比</b>：${escapeHtml(values[1])} <b>同比</b>：${escapeHtml(values[2])}`;
+      if (value) value.textContent = values.value;
+      if (compare) compare.innerHTML = `<b>环比</b>：${values.mom} <b>同比</b>：${values.yoy}`;
     });
     renderMarketTrend(data);
   }
@@ -274,9 +289,9 @@
       const changeTotalUnits = state.brandPeriod === 'yoy' ? [...yoyGroups.values()].reduce((total, item) => total + item.units, 0) : [...momGroups.values()].reduce((total, item) => total + item.units, 0);
       const rankMom = rankText(currentRank.get(row.brand), momRank.get(row.brand));
       const rankYoy = rankText(currentRank.get(row.brand), yoyRank.get(row.brand));
-      return { ...row, rank: currentRank.get(row.brand), salesShare: totalSales ? row.sales / totalSales : 0, unitsShare: totalUnits ? row.units / totalUnits : 0, shareSalesChange: changeTotalSales ? row.sales / totalSales - changeBase.sales / changeTotalSales : 0, shareUnitsChange: changeTotalUnits ? row.units / totalUnits - changeBase.units / changeTotalUnits : 0, salesChange: changeText(row.sales, changeBase.sales), unitsChange: changeText(row.units, changeBase.units), rankMom, rankYoy, momShareSales: totalSales && [...momGroups.values()].reduce((total, item) => total + item.sales, 0) ? row.sales / totalSales - mom.sales / [...momGroups.values()].reduce((total, item) => total + item.sales, 0) : 0, momShareUnits: totalUnits && [...momGroups.values()].reduce((total, item) => total + item.units, 0) ? row.units / totalUnits - mom.units / [...momGroups.values()].reduce((total, item) => total + item.units, 0) : 0, yoyShareSales: totalSales && [...yoyGroups.values()].reduce((total, item) => total + item.sales, 0) ? row.sales / totalSales - yoy.sales / [...yoyGroups.values()].reduce((total, item) => total + item.sales, 0) : 0, yoyShareUnits: totalUnits && [...yoyGroups.values()].reduce((total, item) => total + item.units, 0) ? row.units / totalUnits - yoy.units / [...yoyGroups.values()].reduce((total, item) => total + item.units, 0) : 0 };
+      return { ...row, rank: currentRank.get(row.brand), salesShare: totalSales ? row.sales / totalSales : 0, unitsShare: totalUnits ? row.units / totalUnits : 0, shareSalesChange: changeTotalSales ? row.sales / totalSales - changeBase.sales / changeTotalSales : null, shareUnitsChange: changeTotalUnits ? row.units / totalUnits - changeBase.units / changeTotalUnits : null, changeSalesBase: changeBase.sales || null, changeUnitsBase: changeBase.units || null, shareSalesPrior: changeTotalSales ? changeBase.sales / changeTotalSales : null, shareUnitsPrior: changeTotalUnits ? changeBase.units / changeTotalUnits : null, salesChange: changeText(row.sales, changeBase.sales), unitsChange: changeText(row.units, changeBase.units), rankMom, rankYoy, momShareSales: totalSales && [...momGroups.values()].reduce((total, item) => total + item.sales, 0) ? row.sales / totalSales - mom.sales / [...momGroups.values()].reduce((total, item) => total + item.sales, 0) : 0, momShareUnits: totalUnits && [...momGroups.values()].reduce((total, item) => total + item.units, 0) ? row.units / totalUnits - mom.units / [...momGroups.values()].reduce((total, item) => total + item.units, 0) : 0, yoyShareSales: totalSales && [...yoyGroups.values()].reduce((total, item) => total + item.sales, 0) ? row.sales / totalSales - yoy.sales / [...yoyGroups.values()].reduce((total, item) => total + item.sales, 0) : 0, yoyShareUnits: totalUnits && [...yoyGroups.values()].reduce((total, item) => total + item.units, 0) ? row.units / totalUnits - yoy.units / [...yoyGroups.values()].reduce((total, item) => total + item.units, 0) : 0 };
     });
-    body.innerHTML = rows.map(row => `<tr><td>${row.rank}</td><td><b>${escapeHtml(row.brand)}</b></td><td>${money(row.sales)}</td><td>${count(row.units)}</td><td>${percent(row.salesShare)}</td><td>${percent(row.unitsShare)}</td><td>${pointChangeText(0, -row.shareSalesChange)}</td><td>${pointChangeText(0, -row.shareUnitsChange)}</td><td>${row.salesChange}</td><td>${row.unitsChange}</td><td>${row.rankMom}</td><td>${row.rankYoy}</td></tr>`).join('');
+    body.innerHTML = rows.map(row => `<tr><td>${row.rank}</td><td><b>${escapeHtml(row.brand)}</b></td><td>${money(row.sales)}</td><td>${count(row.units)}</td><td>${percent(row.salesShare)}</td><td>${percent(row.unitsShare)}</td><td>${changeHtml(row.salesShare, row.shareSalesPrior, 'up', true)}</td><td>${changeHtml(row.unitsShare, row.shareUnitsPrior, 'up', true)}</td><td>${changeHtml(row.sales, row.changeSalesBase)}</td><td>${changeHtml(row.units, row.changeUnitsBase)}</td><td>${row.rankMom}</td><td>${row.rankYoy}</td></tr>`).join('');
     const km = rows.find(row => text(row.brand).toLowerCase() === 'kemimoto') || rows[0];
     const summary = document.getElementById('brandCompetitionSummary');
     if (summary && km) summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} · 合计：</b>KEMIMOTO销售额排名第 <strong>${km.rank}</strong>，销售额市占 <strong>${percent(km.salesShare)}</strong>；销量排名第 <strong>${currentRank.get(km.brand)}</strong>，销量市占 <strong>${percent(km.unitsShare)}</strong>。销售额环比 <strong>${changeText(km.sales, (momGroups.get(km.brand) || {}).sales || 0)}</strong>，销量环比 <strong>${changeText(km.units, (momGroups.get(km.brand) || {}).units || 0)}</strong>。`;
@@ -540,17 +555,28 @@
     const total = budgetRows.find(row => text(row.sku) === '合计') || budgetRows.find(row => text(row.target_level) === 'vehicle') || budgetRows[0];
     const salesBudget = number(total.sales_budget);
     const profitTarget = number(total.profit_target);
+    const priorKm = aggregateKm(data.km, previousMonth(data.month));
+    const profitRate = km.sales ? km.profit / km.sales : null;
+    const priorProfitRate = priorKm.sales ? priorKm.profit / priorKm.sales : null;
+    const adRate = km.sales ? km.adSpend / km.sales : null;
+    const priorAdRate = priorKm.sales ? priorKm.adSpend / priorKm.sales : null;
+    const refundRate = km.sales ? km.refundAmount / km.sales : null;
+    const priorRefundRate = priorKm.sales ? priorKm.refundAmount / priorKm.sales : null;
+    const thresholdCell = (value, target) => value == null ? '<span>待补充</span>' : `<span class="${value >= target ? 'positive' : 'negative'}">${percent(value)}</span>`;
     const values = [
-      salesBudget ? percent(km.sales / salesBudget) : '待补充',
-      salesBudget ? percent(km.sales / salesBudget) : '待补充',
-      profitTarget ? percent(km.profit / profitTarget) : '待补充',
-      profitTarget ? percent(km.profit / profitTarget) : '待补充',
-      km.sales ? percent(km.profit / km.sales) : '待补充', '—',
-      km.sales ? percent(km.adSpend / km.sales) : '待补充', '—',
-      km.sales ? percent(km.refundAmount / km.sales) : '待补充', '—'
+      thresholdCell(salesBudget ? km.sales / salesBudget : null, 1),
+      thresholdCell(salesBudget ? km.sales / salesBudget : null, 1),
+      thresholdCell(profitTarget ? km.profit / profitTarget : null, 1),
+      thresholdCell(profitTarget ? km.profit / profitTarget : null, 1),
+      profitRate == null ? '<span>待补充</span>' : `<span>${percent(profitRate)}</span>`,
+      changeHtml(profitRate, priorProfitRate, 'up'),
+      adRate == null ? '<span>待补充</span>' : `<span>${percent(adRate)}</span>`,
+      changeHtml(adRate, priorAdRate, 'down'),
+      refundRate == null ? '<span>待补充</span>' : `<span>${percent(refundRate)}</span>`,
+      changeHtml(refundRate, priorRefundRate, 'down')
     ];
     const row = body.querySelector('tr') || body.insertRow();
-    row.innerHTML = values.map(value => `<td>${escapeHtml(value)}</td>`).join('') + '<td><span class="status">已接入</span></td>';
+    row.innerHTML = values.map(value => `<td>${value}</td>`).join('') + '<td><span class="status positive">已接入</span></td>';
   }
 
   function renderCategories(data) {
@@ -611,20 +637,20 @@
       .map(row => {
         const prior = priorByCategory.get(row.name);
         const marketYoy = prior?.market_sales > 0
-          ? percent(row.market_sales / prior.market_sales - 1)
-          : '—';
+          ? changeHtml(row.market_sales, prior.market_sales)
+          : '<span>—</span>';
         const currentShare = row.market_sales > 0 ? row.km_sales / row.market_sales : null;
         const priorShare = prior?.market_sales > 0 && prior.km_data_rows > 0
           ? prior.km_sales / prior.market_sales
           : null;
         const shareYoy = currentShare != null && priorShare != null
-          ? percent(currentShare - priorShare)
-          : '—';
+          ? changeHtml(currentShare, priorShare, 'up', true)
+          : '<span>—</span>';
         const profitRate = row.km_sales ? percent(row.km_profit / row.km_net_sales) : '待补充';
         const adRate = row.km_sales > 0 && row.km_ad_spend > 0 ? percent(row.km_ad_spend / row.km_sales) : '待补充';
         const refundRate = row.km_sales ? percent(row.km_refund_amount / row.km_sales) : '待补充';
         const skuCount = new Set(row.asinRows.map(asin => text(asin).toUpperCase())).size;
-        return `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>${marketYoy}</td><td>${money(row.km_sales)}</td><td>${currentShare != null ? percent(currentShare) : '待补充'}</td><td>${shareYoy}</td><td>${profitRate}</td><td>${adRate}</td><td>${refundRate}</td><td>${count(skuCount)}</td><td><span class="status">已接入</span></td></tr>`;
+        return `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>${marketYoy}</td><td>${money(row.km_sales)}</td><td>${currentShare != null ? percent(currentShare) : '待补充'}</td><td>${shareYoy}</td><td>${profitRate}</td><td>${adRate}</td><td>${refundRate}</td><td>${count(skuCount)}</td><td><span class="status positive">已接入</span></td></tr>`;
       }).join('');
   }
 
@@ -716,10 +742,10 @@
       document.getElementById('tab-search')?.prepend(summary);
     }
     summary.innerHTML = [
-      ['流量', count(km.traffic), changeText(km.traffic, priorKm.traffic)],
-      ['转化率', currentCvr == null ? '待补充' : percent(currentCvr), currentCvr == null || priorCvr == null ? '—' : changeText(currentCvr, priorCvr)],
-      ['广告花费', money(km.adSpend), changeText(km.adSpend, priorKm.adSpend)],
-      ['广告费率', currentAdRate == null ? '待补充' : percent(currentAdRate), currentAdRate == null || priorAdRate == null ? '—' : changeText(currentAdRate, priorAdRate)]
+      ['流量', count(km.traffic), changeHtml(km.traffic, priorKm.traffic, 'up')],
+      ['转化率', currentCvr == null ? '待补充' : percent(currentCvr), changeHtml(currentCvr, priorCvr, 'up')],
+      ['广告花费', money(km.adSpend), `<span>${changeText(km.adSpend, priorKm.adSpend)}</span>`],
+      ['广告费率', currentAdRate == null ? '待补充' : percent(currentAdRate), changeHtml(currentAdRate, priorAdRate, 'down')]
     ].map(([label, value, change]) => `<div class="card kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="metric-compare"><b>${periodLabel}</b>：${change}</div></div>`).join('');
 
     const keywordGrid = document.querySelectorAll('#tab-search .keyword-grid .small .placeholder');
@@ -760,7 +786,7 @@
     if (keywordBody) {
       keywordBody.innerHTML = opportunityRows.length ? opportunityRows.slice(0, 40).map(row => {
         const volume = number(row.search_volume);
-        const trend = row.search_volume_growth == null ? (row.trend_90d || row.trend_180d || '—') : percent(row.search_volume_growth);
+        const trend = row.search_volume_growth == null ? (row.trend_90d || row.trend_180d || '—') : `<span class="${changeClass(number(row.search_volume_growth))}">${percent(row.search_volume_growth)}</span>`;
         return `<tr><td>${escapeHtml(row.keyword)}</td><td>${count(volume)}</td><td>${escapeHtml(trend)}</td><td>—</td><td>—</td><td>${row.click_share == null ? '—' : formatShare(row.click_share)}</td><td>${row.conversion_share == null ? '—' : formatShare(row.conversion_share)}</td><td>待映射</td><td><span class="status">${escapeHtml(row.opportunity_level || (number(row.search_volume_growth) > 0 ? '增长机会' : '待判断'))}</span></td></tr>`;
       }).join('') : '<tr><td colspan="9" class="placeholder">当前月份未上传商机探测数据</td></tr>';
     }
@@ -779,7 +805,7 @@
         target.innerHTML = '<tr><td colspan="8" class="placeholder">未上传商机探测数据</td></tr>';
         return;
       }
-      target.innerHTML = rows.slice(0, 60).map(row => `<tr><td>${escapeHtml(row.vehicle_level || '未分类')}</td><td>${escapeHtml(row.keyword)}</td><td>${count(row.search_volume)}</td><td>${row.search_volume_growth == null ? escapeHtml(row.trend_90d || '—') : percent(row.search_volume_growth)}</td><td>${escapeHtml(row.trend_180d || '—')}</td><td>${row.keyword_type === '品牌词' ? '是' : '否'}</td><td>${escapeHtml(row.opportunity_level || (number(row.search_volume_growth) > 0 ? '增长机会' : '待判断'))}</td></tr>`).join('');
+      target.innerHTML = rows.slice(0, 60).map(row => `<tr><td>${escapeHtml(row.vehicle_level || '未分类')}</td><td>${escapeHtml(row.keyword)}</td><td>${count(row.search_volume)}</td><td>${row.search_volume_growth == null ? escapeHtml(row.trend_90d || '—') : `<span class="${changeClass(number(row.search_volume_growth))}">${percent(row.search_volume_growth)}</span>`}</td><td>${escapeHtml(row.trend_180d || '—')}</td><td>${row.keyword_type === '品牌词' ? '是' : '否'}</td><td>${escapeHtml(row.opportunity_level || (number(row.search_volume_growth) > 0 ? '增长机会' : '待判断'))}</td></tr>`).join('');
     };
     renderRows(document.getElementById('detectorRows'));
     renderRows(document.getElementById('detailOpportunityRows'));
@@ -924,13 +950,13 @@
       const yoyRate = card.name === '三级品类合计' && priorCategoryTotalUnits > 0
         ? priorComplaints.length / priorCategoryTotalUnits
         : null;
-      const change = rate != null && yoyRate != null ? pointChangeText(rate, yoyRate) : '—';
+      const change = rate != null && yoyRate != null ? changeHtml(rate, yoyRate, 'down', true) : '<span>—</span>';
       const unitsText = card.units > 0 ? count(card.units) : '待补充';
-      return `<div class="refund-kpi-card"><div class="refund-kpi-name">${escapeHtml(card.name)}</div><div class="refund-kpi-value">${rate == null ? '待补充' : percent(rate)}</div><div class="refund-kpi-meta">客诉 ${count(card.complaintCount)} / 销量 ${unitsText}　<span>同比 ${change}</span></div></div>`;
+      return `<div class="refund-kpi-card"><div class="refund-kpi-name">${escapeHtml(card.name)}</div><div class="refund-kpi-value">${rate == null ? '待补充' : percent(rate)}</div><div class="refund-kpi-meta">客诉 ${count(card.complaintCount)} / 销量 ${unitsText}　同比 ${change}</div></div>`;
     }).join('');
     const labelTable = labelRows.length ? labelRows.map(([label, value]) => {
       const prior = priorLabelCounts.get(label) || 0;
-      return `<tr><td><b>${escapeHtml(label)}</b></td><td>${count(value)}</td><td>${(value / labelTotal * 100).toFixed(1)}%</td><td class="${value >= prior && prior ? 'negative' : 'positive'}">${prior ? changeText(value, prior) : '新增'}</td></tr>`;
+      return `<tr><td><b>${escapeHtml(label)}</b></td><td>${count(value)}</td><td>${(value / labelTotal * 100).toFixed(1)}%</td><td>${prior ? changeHtml(value, prior, 'down') : '<span class="negative">新增</span>'}</td></tr>`;
     }).join('') : '<tr><td colspan="4" class="placeholder">暂无客诉标签数据</td></tr>';
     const skuTable = skuRowsTop.length ? skuRowsTop.map(([sku, value]) => `<tr><td><b>${escapeHtml(sku)}</b></td><td>${count(value)}</td><td>${(value / skuTotal * 100).toFixed(1)}%</td><td>P1：按问题标签复核</td></tr>`).join('') : '<tr><td colspan="4" class="placeholder">暂无重点 SKU 数据</td></tr>';
     const yoyComplaintChange = priorComplaints.length ? changeText(complaints.length, priorComplaints.length) : '—';
