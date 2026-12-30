@@ -61,6 +61,30 @@
     return previous > 0 ? pct(current / previous - 1) : '—';
   }
 
+  function renderPortfolioTrend(marketRows, kmRows) {
+    const shell = document.querySelector('#marketCompetition .chart-shell');
+    if (!shell) return;
+    const months = [...new Set([...marketRows, ...kmRows].map(monthOf).filter(Boolean))].sort().slice(-12);
+    if (months.length < 2) return;
+    const sumAt = (rows, month, field) => rows
+      .filter(row => monthOf(row) === month)
+      .reduce((total, row) => total + number(row[field]), 0);
+    const marketSeries = months.map(month => sumAt(marketRows, month, 'market_sales'));
+    const kmSeries = months.map(month => sumAt(kmRows, month, 'sales'));
+    const shareSeries = months.map((month, index) => marketSeries[index] ? kmSeries[index] / marketSeries[index] : 0);
+    const maxSales = Math.max(...marketSeries, ...kmSeries, 1);
+    const x = index => 58 + (672 * index / Math.max(months.length - 1, 1));
+    const y = value => 242 - (200 * value / maxSales);
+    const shareY = value => 242 - (200 * Math.min(Math.max(value, 0), 1));
+    const points = (series, yFn) => series.map((value, index) => `${x(index).toFixed(1)},${yFn(value).toFixed(1)}`).join(' ');
+    const labels = months.map((month, index) => `<text class="chart-label" x="${x(index).toFixed(1)}" y="263" text-anchor="middle">${month.slice(5)}</text>`).join('');
+    const grids = [60, 105, 150, 195].map(gridY => `<line class="chart-grid" x1="58" y1="${gridY}" x2="730" y2="${gridY}"/>`).join('');
+    const svg = shell.querySelector('svg');
+    svg.setAttribute('aria-label', `总览近${months.length}个月市场与KM趋势图`);
+    svg.innerHTML = `<line class="chart-axis" x1="58" y1="24" x2="58" y2="242"/><line class="chart-axis" x1="58" y1="242" x2="730" y2="242"/>${grids}${labels}<polyline points="${points(marketSeries, y)}" fill="none" stroke="#9fb8ee" stroke-width="2.5"/><polyline points="${points(kmSeries, y)}" fill="none" stroke="#3267d6" stroke-width="2.5"/><polyline points="${points(shareSeries, shareY)}" fill="none" stroke="#0b946d" stroke-width="2.5"/>`;
+    shell.querySelector('.chart-empty')?.remove();
+  }
+
   function renderMarketTable(stats) {
     const body = document.getElementById('overviewMarketRows');
     if (!body) return;
@@ -127,6 +151,18 @@
     const totalKm = stats.reduce((sum, row) => sum + row.km.sales, 0);
     const totalMarketUnits = stats.reduce((sum, row) => sum + row.market.units, 0);
     const totalKmUnits = stats.reduce((sum, row) => sum + row.km.units, 0);
+    const previousMarket = aggregate(market, previousMonth, { sales: 'market_sales', units: 'market_units', traffic: '', adSpend: '', refundAmount: '', profit: '' });
+    const previousKm = aggregate(km, previousMonth, { sales: 'sales', units: 'units', traffic: 'traffic', adSpend: 'ad_spend', refundAmount: 'refund_amount', profit: 'profit' });
+    const previousMarketSales = [...previousMarket.values()].reduce((sum, row) => sum + row.sales, 0);
+    const previousMarketUnits = [...previousMarket.values()].reduce((sum, row) => sum + row.units, 0);
+    const previousKmSales = [...previousKm.values()].reduce((sum, row) => sum + row.sales, 0);
+    const previousKmUnits = [...previousKm.values()].reduce((sum, row) => sum + row.units, 0);
+    const currentSalesShare = totalMarket ? totalKm / totalMarket : 0;
+    const previousSalesShare = previousMarketSales ? previousKmSales / previousMarketSales : 0;
+    const currentUnitShare = totalMarketUnits ? totalKmUnits / totalMarketUnits : 0;
+    const previousUnitShare = previousMarketUnits ? previousKmUnits / previousMarketUnits : 0;
+    const currentAsp = totalKmUnits ? totalKm / totalKmUnits : 0;
+    const previousAsp = previousKmUnits ? previousKmSales / previousKmUnits : 0;
     const values = [
       money(totalMarket), count(totalMarketUnits), money(totalKm), count(totalKmUnits),
       totalMarket ? pct(totalKm / totalMarket) : '待补充',
@@ -136,6 +172,18 @@
     document.querySelectorAll('#homePage .metric-card .metric-value').forEach((element, index) => {
       if (values[index] !== undefined) element.textContent = values[index];
     });
+    const changes = [
+      rateChange(totalMarket, previousMarketSales),
+      rateChange(totalMarketUnits, previousMarketUnits),
+      rateChange(totalKm, previousKmSales),
+      rateChange(totalKmUnits, previousKmUnits),
+      rateChange(currentSalesShare, previousSalesShare),
+      rateChange(currentUnitShare, previousUnitShare),
+      rateChange(currentAsp, previousAsp)
+    ];
+    document.querySelectorAll('#homePage .metric-card .metric-compare').forEach((element, index) => {
+      if (changes[index] !== undefined) element.textContent = `环比：${changes[index]}`;
+    });
     const monthSelect = document.querySelector('#homePage .controls select');
     if (monthSelect && months.length) {
       monthSelect.innerHTML = months.map(value => `<option value="${value}">${value.slice(0, 4)}年${Number(value.slice(5, 7))}月</option>`).join('');
@@ -143,6 +191,9 @@
     }
     renderMarketTable(stats);
     renderQualityTable(stats, km, budgets, month, previousMonth);
+    renderPortfolioTrend(market, km);
+    const homeSub = document.querySelector('#homePage .top .sub');
+    if (homeSub) homeSub.textContent = `当前已接入 ${stats.filter(row => row.market.rows || row.km.rows).length} 个车型的市场与KM经营数据，点击车型可进入详情页。`;
 
     const totalTraffic = stats.reduce((sum, row) => sum + row.km.traffic, 0);
     const totalAdSpend = stats.reduce((sum, row) => sum + row.km.adSpend, 0);
