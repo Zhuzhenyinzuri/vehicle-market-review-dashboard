@@ -303,10 +303,12 @@
     const groups = new Map();
     rows.forEach(row => {
       const key = text(row.category_name) || '未分类';
-      const current = groups.get(key) || { name: key, market_sales: 0, km_sales: 0, km_units: 0 };
+      const current = groups.get(key) || { name: key, market_sales: 0, km_sales: 0, km_ad_spend: 0, km_units: 0, asinRows: [] };
       current.market_sales += number(row.market_sales);
       current.km_sales += number(row.km_sales);
+      current.km_ad_spend += number(row.km_ad_spend);
       current.km_units += number(row.km_units);
+      if (text(row.asin) && number(row.km_sales) > 0) current.asinRows.push(row.asin);
       groups.set(key, current);
     });
     target.innerHTML = [...groups.values()].sort((a, b) => b.km_sales - a.km_sales).slice(0, 30)
@@ -322,7 +324,9 @@
         const shareYoy = currentShare != null && priorShare != null
           ? percent(currentShare - priorShare)
           : '—';
-        return `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>${marketYoy}</td><td>${money(row.km_sales)}</td><td>${currentShare != null ? percent(currentShare) : '待补充'}</td><td>${shareYoy}</td><td>${count(row.km_units)}</td><td>待补充</td><td><span class="status">已接入</span></td></tr>`;
+        const adRate = row.km_sales > 0 && row.km_ad_spend > 0 ? percent(row.km_ad_spend / row.km_sales) : '待补充';
+        const skuCount = new Set(row.asinRows.map(asin => text(asin).toUpperCase())).size;
+        return `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>${marketYoy}</td><td>${money(row.km_sales)}</td><td>${currentShare != null ? percent(currentShare) : '待补充'}</td><td>${shareYoy}</td><td>待补充</td><td>${adRate}</td><td>待补充</td><td>${count(skuCount)}</td><td><span class="status">已接入</span></td></tr>`;
       }).join('');
   }
 
