@@ -31,10 +31,13 @@
     const loadPage = async offset => {
       const separator = query ? '&' : '';
       const response = await fetch(config.url + '/rest/v1/' + table + '?' + query + separator + 'limit=' + pageSize + '&offset=' + offset, {
+        cache: 'no-store',
         headers: {
           apikey: config.publishableKey,
           Authorization: 'Bearer ' + config.publishableKey,
-          Prefer: 'count=exact'
+          Prefer: 'count=exact',
+          'Cache-Control': 'no-cache',
+          Pragma: 'no-cache'
         }
       });
       if (!response.ok) throw new Error(table + ': ' + response.status);
