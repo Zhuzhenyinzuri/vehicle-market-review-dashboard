@@ -787,7 +787,7 @@
       keywordBody.innerHTML = opportunityRows.length ? opportunityRows.slice(0, 40).map(row => {
         const volume = number(row.search_volume);
         const trend = row.search_volume_growth == null ? (row.trend_90d || row.trend_180d || '—') : `<span class="${changeClass(number(row.search_volume_growth))}">${percent(row.search_volume_growth)}</span>`;
-        return `<tr><td>${escapeHtml(row.keyword)}</td><td>${count(volume)}</td><td>${escapeHtml(trend)}</td><td>—</td><td>—</td><td>${row.click_share == null ? '—' : formatShare(row.click_share)}</td><td>${row.conversion_share == null ? '—' : formatShare(row.conversion_share)}</td><td>待映射</td><td><span class="status">${escapeHtml(row.opportunity_level || (number(row.search_volume_growth) > 0 ? '增长机会' : '待判断'))}</span></td></tr>`;
+        return `<tr><td>${escapeHtml(row.keyword)}</td><td>${count(volume)}</td><td>${trend}</td><td>—</td><td>—</td><td>${row.click_share == null ? '—' : formatShare(row.click_share)}</td><td>${row.conversion_share == null ? '—' : formatShare(row.conversion_share)}</td><td>待映射</td><td><span class="status">${escapeHtml(row.opportunity_level || (number(row.search_volume_growth) > 0 ? '增长机会' : '待判断'))}</span></td></tr>`;
       }).join('') : '<tr><td colspan="9" class="placeholder">当前月份未上传商机探测数据</td></tr>';
     }
   }
