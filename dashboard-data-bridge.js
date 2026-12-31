@@ -1424,7 +1424,8 @@
       .map(row => {
         const asin = text(row.asin).toUpperCase();
         const refundRate = number(row.km_refund_amount) / Math.max(number(row.km_sales), 1);
-        const adRate = number(row.km_ad_spend) / Math.max(number(row.km_net_sales), 1);
+        const netSales = number(row.km_net_sales);
+        const adRate = netSales > 0 ? number(row.km_ad_spend) / netSales : null;
         const complaintRows = complaintByAsin.get(asin) || [];
         const complaint = complaintRows[0];
         const labelCounts = new Map();
@@ -1460,7 +1461,7 @@
     const refundNote = refundCard?.querySelector('.note');
     if (refundNote && summary) refundNote.textContent = `客诉二级标签占比最高：${summary}。优先处理退款率高于目标或环比恶化的SKU。`;
     const adRows = skuRows
-      .filter(item => item.adRate >= 0.1)
+      .filter(item => item.adRate != null && item.adRate >= 0.1)
       .sort((a, b) => b.adRate - a.adRate)
       .slice(0, 30);
     const priorKm = aggregateKm(data.km, previousMonth(data.month));
