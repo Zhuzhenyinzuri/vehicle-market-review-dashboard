@@ -671,14 +671,18 @@
     const head = document.querySelector('#productCoverageTable thead');
     const body = document.getElementById('productCoverageRows');
     if (!card || !summary || !notice || !wrap || !head || !body) return;
-    const currentRows = rowsAtMonth(data.market, data.month).filter(row => text(row.category_name));
+    const currentRows = rowsAtMonth(data.market, data.month)
+      .filter(row => text(row.category_name))
+      .filter(row => !state.categoryVehicleLevel || text(row.vehicle_level) === state.categoryVehicleLevel);
     if (!currentRows.length) {
-      summary.innerHTML = '<div><b>矩阵范围</b><span>待补充</span></div><div><b>高需求未覆盖</b><span>待补充</span></div><div><b>优势品类</b><span>待补充</span></div><div><b>数据状态</b><span>无匹配</span></div>';
+      summary.innerHTML = '<div><b>观察范围</b><span>待补充</span></div><div><b>优先补齐</b><span>待补充</span></div><div><b>低覆盖机会</b><span>待补充</span></div><div><b>覆盖状态</b><span>无匹配</span></div>';
       notice.innerHTML = '<b>当前月份暂无“子车型 × 三级品类”数据。</b><br>市场数据中需要同时包含 <strong>三级品类、子车型/年款、ASIN、市场销售额和 KM销售额</strong>。当前市场数据已接入，但三级品类字段没有匹配到记录，因此不要求重新上传其他模块。';
       wrap.style.display = 'none';
       return;
     }
-    const priorRows = rowsAtMonth(data.market, previousMonth(data.month)).filter(row => text(row.category_name));
+    const priorRows = rowsAtMonth(data.market, previousMonth(data.month))
+      .filter(row => text(row.category_name))
+      .filter(row => !state.categoryVehicleLevel || text(row.vehicle_level) === state.categoryVehicleLevel);
     const submodelName = row => [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ') || '未分类子车型';
     const categories = [...new Set(currentRows.map(row => text(row.category_name)))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
     const submodels = [...new Set(currentRows.map(submodelName))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
@@ -700,30 +704,38 @@
       priorGrouped.set(key, item);
     });
     const classify = item => {
-      if (!item || item.marketSales <= 0) return { cls: 'none', label: '无市场数据' };
+      if (!item || item.marketSales <= 0) return { cls: 'none', label: '无市场数据', action: '无需动作' };
       const share = item.kmSales / item.marketSales;
-      if (item.kmSales <= 0) return { cls: 'opportunity', label: '高需求未覆盖' };
-      if (share >= 0.2) return { cls: 'strong', label: '优势品类' };
-      if (share < 0.05) return { cls: 'opportunity', label: '增长机会' };
-      return { cls: 'normal', label: '正常覆盖' };
+      if (item.kmSales <= 0) return { cls: 'opportunity', label: '高需求未覆盖', action: '评估补品/开发' };
+      if (share >= 0.2) return { cls: 'strong', label: '优势覆盖', action: '复制组合' };
+      if (share < 0.05) return { cls: 'opportunity', label: '低覆盖机会', action: '检查SKU/Listing' };
+      return { cls: 'normal', label: '正常覆盖', action: '持续观察' };
     };
-    let opportunityCount = 0;
+    let uncoveredCount = 0;
+    let lowCoverageCount = 0;
     let strongCount = 0;
     const cells = submodels.map(submodel => categories.map(category => {
       const item = grouped.get(`${submodel}||${category}`) || { marketSales: 0, kmSales: 0, asins: new Set() };
       const state = classify(item);
-      if (state.cls === 'opportunity') opportunityCount++;
+      if (state.label === '高需求未覆盖') uncoveredCount++;
+      if (state.label === '低覆盖机会') lowCoverageCount++;
       if (state.cls === 'strong') strongCount++;
       const share = item.marketSales > 0 ? item.kmSales / item.marketSales : null;
       const prior = priorGrouped.get(`${submodel}||${category}`);
       const growth = prior?.marketSales > 0 ? item.marketSales / prior.marketSales - 1 : null;
       const growthText = growth == null ? '环比：—' : `环比：${growth >= 0 ? '+' : ''}${(growth * 100).toFixed(1)}%`;
-      return `<td class="coverage-cell ${state.cls}"><span class="coverage-main">${item.marketSales > 0 ? money(item.marketSales) : '—'}</span><span class="coverage-meta">KM市占：${share == null ? '—' : percent(share)} · SKU：${count(item.asins.size)}</span><span class="coverage-meta">${growthText}</span><span class="coverage-status">${state.label}</span></td>`;
+      const title = `${state.label}｜市场销售额 ${item.marketSales > 0 ? money(item.marketSales) : '—'}｜KM市占 ${share == null ? '—' : percent(share)}｜${growthText}`;
+      return `<td class="coverage-cell ${state.cls}" title="${escapeHtml(title)}"><span class="coverage-main">${state.label}</span><span class="coverage-meta">市场：${item.marketSales > 0 ? money(item.marketSales) : '—'}</span><span class="coverage-meta">KM市占：${share == null ? '—' : percent(share)} · SKU：${count(item.asins.size)}</span><span class="coverage-action">${state.action}</span></td>`;
     }).join(''));
     head.innerHTML = `<tr><th>子车型/年款</th>${categories.map(category => `<th>${escapeHtml(category)}</th>`).join('')}</tr>`;
     body.innerHTML = submodels.slice(0, 20).map((submodel, index) => `<tr><td><b>${escapeHtml(submodel)}</b><br><span class="note">市场销售额 ${money(sum(currentRows.filter(row => submodelName(row) === submodel), 'market_sales'))}</span></td>${cells[index]}</tr>`).join('');
-    summary.innerHTML = `<div><b>矩阵范围</b><span>${count(submodels.length)} 个子车型 × ${count(categories.length)} 个三级品类</span></div><div><b>高需求未覆盖</b><span>${count(opportunityCount)} 个格子</span></div><div><b>优势品类</b><span>${count(strongCount)} 个格子</span></div><div><b>数据状态</b><span>已接入</span></div>`;
-    notice.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} 覆盖判断</b><br>市场销售额合计 ${money(marketTotal)}。黄色表示市场已有需求但 KM 覆盖不足，绿色表示 KM 市占较高。`;
+    summary.innerHTML = `<div><b>观察范围</b><span>${count(submodels.length)} 个子车型 × ${count(categories.length)} 个三级品类</span></div><div><b>优先补齐</b><span>${count(uncoveredCount)} 个格子</span></div><div><b>低覆盖机会</b><span>${count(lowCoverageCount)} 个格子</span></div><div><b>覆盖状态</b><span>已接入 · 优势 ${count(strongCount)} 个</span></div>`;
+    const priority = [...grouped.entries()]
+      .map(([key, item]) => ({ key, item, state: classify(item) }))
+      .filter(row => row.state.cls === 'opportunity')
+      .sort((a, b) => b.item.marketSales - a.item.marketSales)[0];
+    const priorityText = priority ? `当前优先动作是“${escapeHtml(priority.state.action)}”——${escapeHtml(priority.key.split('||')[0])}的${escapeHtml(priority.key.split('||')[1])}市场销售额 ${money(priority.item.marketSales)}，KM市占 ${priority.item.marketSales > 0 ? percent(priority.item.kmSales / priority.item.marketSales) : '0.0%'}。` : '当前没有识别到需要优先处理的覆盖缺口。';
+    notice.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} 覆盖与行动判断</b><br>${priorityText}<br><span class="coverage-note-muted">市场销售额合计 ${money(marketTotal)}。上方“品类表现”负责看品类经营结果，本矩阵只看子车型维度的覆盖和动作。</span>`;
     wrap.style.display = '';
   }
 
