@@ -15,6 +15,16 @@
   const rowsAtMonth = (rows, month) => rows.filter(row => !month || monthOf(row) === month);
   const latestMonth = groups => groups.flat().map(monthOf).filter(Boolean).sort().at(-1) || '';
   const sum = (rows, field) => rows.reduce((total, row) => total + number(row[field]), 0);
+  const rateNumber = value => {
+    const raw = number(value);
+    return raw > 1 ? raw / 100 : raw;
+  };
+  const weightedRate = (rows, rateField, weightField) => {
+    const totalWeight = sum(rows, weightField);
+    if (!totalWeight) return null;
+    const weightedTotal = rows.reduce((total, row) => total + rateNumber(row[rateField]) * number(row[weightField]), 0);
+    return weightedTotal / totalWeight;
+  };
   const uniqueCount = (rows, field) => new Set(rows.map(row => text(row[field])).filter(Boolean)).size;
   const headingSection = (root, title) => [...root.querySelectorAll('h2')]
     .find(heading => text(heading.textContent) === title)?.closest('.card');
@@ -358,6 +368,7 @@
       adSpend: sum(usable, 'ad_spend'),
       refundAmount: sum(usable, 'refund_amount'),
       profit: sum(usable, 'profit'),
+      conversionRate: weightedRate(usable, 'conversion_rate', 'traffic'),
       rows: usable,
       excludedAggregateRows: hasAggregateRow ? [candidate] : []
     };
@@ -992,8 +1003,8 @@
     const periodLabel = period === 'yoy' ? '同比' : '环比';
     const compareMonthValue = compareMonth(data.month, period);
     const priorKm = aggregateKm(data.km, compareMonthValue);
-    const currentCvr = km.traffic ? km.units / km.traffic : null;
-    const priorCvr = priorKm.traffic ? priorKm.units / priorKm.traffic : null;
+    const currentCvr = km.conversionRate == null && km.traffic ? km.units / km.traffic : km.conversionRate;
+    const priorCvr = priorKm.conversionRate == null && priorKm.traffic ? priorKm.units / priorKm.traffic : priorKm.conversionRate;
     const currentAdRate = km.sales ? km.adSpend / km.sales : null;
     const priorAdRate = priorKm.sales ? priorKm.adSpend / priorKm.sales : null;
     const periodMode = document.getElementById('searchPeriodMode');
@@ -1108,16 +1119,35 @@
     });
     const rows = [...grouped.values()].sort((a, b) => number(b.search_volume) - number(a.search_volume));
     const summary = document.getElementById('opportunitySummary');
+    const growthValue = (row, window) => {
+      const raw = window === 90 ? (row.trend_90d ?? row.search_volume_growth) : row.trend_180d;
+      if (raw === null || raw === undefined || raw === '') return null;
+      if (typeof raw === 'string' && raw.includes('%')) return Number.parseFloat(raw) / 100;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) ? parsed : null;
+    };
+    const trendText = value => value == null ? '待补充' : `${value >= 0 ? '+' : ''}${(value * 100).toFixed(2)}%`;
+    const trendHtml = value => value == null ? '<span class="placeholder">待补充</span>' : `<span class="${changeClass(value)}">${trendText(value)}</span>`;
+    const yearRows = rows.filter(row => /\b20\d{2}\b/.test(text(row.keyword)));
+    const shortGrowthRows = rows.filter(row => growthValue(row, 90) != null && growthValue(row, 90) > 0).sort((a, b) => growthValue(b, 90) - growthValue(a, 90));
+    const shortDeclineRows = rows.filter(row => growthValue(row, 90) != null && growthValue(row, 90) < 0).sort((a, b) => growthValue(a, 90) - growthValue(b, 90));
+    const longDeclineCount = rows.filter(row => growthValue(row, 180) != null && growthValue(row, 180) < 0).length;
+    const trendSentence = rows.length
+      ? `近90天有 ${count(shortGrowthRows.length)} 个搜索词增长、${count(shortDeclineRows.length)} 个下降${longDeclineCount ? `，近180天有 ${count(longDeclineCount)} 个搜索词下降` : '，近180天趋势待补充'}。`
+      : '当前月份暂无搜索词趋势数据。';
+    const topGrowthText = shortGrowthRows.slice(0, 2).map(row => `“${escapeHtml(row.keyword)}” <span class="positive">${trendText(growthValue(row, 90))}</span>${growthValue(row, 180) == null ? '' : `，近180天 <span class="${changeClass(growthValue(row, 180))}">${trendText(growthValue(row, 180))}</span>`}`).join('、');
+    const topDeclineText = shortDeclineRows.slice(0, 2).map(row => `“${escapeHtml(row.keyword)}” <span class="negative">${trendText(growthValue(row, 90))}</span>${growthValue(row, 180) == null ? '' : `，近180天 <span class="${changeClass(growthValue(row, 180))}">${trendText(growthValue(row, 180))}</span>`}`).join('、');
+    const yearRecovery = yearRows.filter(row => growthValue(row, 90) != null && growthValue(row, 90) > 0).sort((a, b) => growthValue(b, 90) - growthValue(a, 90)).slice(0, 3);
     if (summary) {
       if (!rows.length) {
         summary.innerHTML = '<b>当前月份暂无商机探测数据。</b> 上传后将按搜索量、趋势、关键词类型和 KM 商品覆盖情况，识别优先投入的搜索需求。';
       } else {
         const keywordCount = rows.length;
         const totalVolume = rows.reduce((total, row) => total + number(row.search_volume), 0);
-        const growthRows = rows.filter(row => number(row.search_volume_growth) > 0 || /增长|上升|提升|up/i.test(text(row.trend_90d) + text(row.trend_180d)));
         const brandRows = rows.filter(row => text(row.keyword_type) === '品牌词');
         const top = rows[0];
-        summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} 商机概览：</b>共 ${count(keywordCount)} 个搜索词，合计搜索量 ${count(totalVolume)}，其中 ${count(growthRows.length)} 个呈增长趋势，品牌词 ${count(brandRows.length)} 个。当前搜索量最高的词为 <strong>${escapeHtml(top.keyword || '未命名搜索词')}</strong>，建议优先结合 KM 商品覆盖和 Top3 点击/转化份额判断投入顺序。`;
+        const vehicleName = escapeHtml(text(data.vehicleName || '当前车型'));
+        summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} · 搜索词趋势概括</b><p>1、${vehicleName}相关关键词近90天整体表现分化，${trendSentence}${topGrowthText ? `其中${topGrowthText}。` : ''}</p><p>2、${yearRows.length ? `${vehicleName}相关年份车型词共 ${count(yearRows.length)} 个，${longDeclineCount ? `近180天有 ${count(longDeclineCount)} 个仍处于下降，说明中期搜索需求偏弱。` : '近180天趋势待补充。'}` : '当前数据未识别到年份车型词，建议继续补充车型词趋势。'}</p><p>3、${topDeclineText ? `短期下降较明显的词包括${topDeclineText}，建议优先复核对应配件词的 Listing、广告承接和商品覆盖。` : '当前没有识别到近90天下降词。'}</p><p>4、${yearRecovery.length ? `部分年份车型词短期出现回升，例如${yearRecovery.map(row => `“${escapeHtml(row.keyword)}” <span class="positive">${trendText(growthValue(row, 90))}</span>`).join('、')}，但${longDeclineCount ? '中期趋势仍偏弱，建议持续观察，不宜仅依据短期增幅扩大投入。' : '近180天数据待补充。'}` : `当前共 ${count(keywordCount)} 个搜索词，合计搜索量 ${count(totalVolume)}，品牌词 ${count(brandRows.length)} 个。`}</p>`;
       }
     }
     const renderRows = target => {
@@ -1126,7 +1156,7 @@
         target.innerHTML = '<tr><td colspan="8" class="placeholder">未上传商机探测数据</td></tr>';
         return;
       }
-      target.innerHTML = rows.slice(0, 60).map(row => `<tr><td>${escapeHtml(row.vehicle_level || '未分类')}</td><td>${escapeHtml(row.keyword)}</td><td>${count(row.search_volume)}</td><td>${row.search_volume_growth == null ? escapeHtml(row.trend_90d || '—') : `<span class="${changeClass(number(row.search_volume_growth))}">${percent(row.search_volume_growth)}</span>`}</td><td>${escapeHtml(row.trend_180d || '—')}</td><td>${row.keyword_type === '品牌词' ? '是' : '否'}</td><td>${escapeHtml(row.opportunity_level || (number(row.search_volume_growth) > 0 ? '增长机会' : '待判断'))}</td></tr>`).join('');
+      target.innerHTML = rows.slice(0, 60).map(row => `<tr><td>${escapeHtml(row.vehicle_level || '未分类')}</td><td>${escapeHtml(row.keyword)}</td><td>${count(row.search_volume)}</td><td>${trendHtml(growthValue(row, 90))}</td><td>${trendHtml(growthValue(row, 180))}</td><td>${row.keyword_type === '品牌词' ? '是' : '否'}</td><td>${escapeHtml(row.opportunity_level || (growthValue(row, 90) > 0 ? '增长机会' : '待判断'))}</td></tr>`).join('');
     };
     renderRows(document.getElementById('detectorRows'));
     renderRows(document.getElementById('detailOpportunityRows'));
@@ -1572,7 +1602,7 @@
         fetchTable('budget_targets', 'select=*&vehicle_id=eq.' + vehicle.id + '&sku=eq.%E5%90%88%E8%AE%A1&order=data_month.desc,id.asc')
       ]);
       const coreGet = index => coreSets[index].status === 'fulfilled' ? coreSets[index].value : [];
-      const data = { market: coreGet(0), km: coreGet(1), budget: coreGet(2), category: [], vehicleShare: [], aba: [], opportunity: [], fbt: [], complaints: [] };
+      const data = { vehicleName: vehicle.name, market: coreGet(0), km: coreGet(1), budget: coreGet(2), category: [], vehicleShare: [], aba: [], opportunity: [], fbt: [], complaints: [] };
       const coreMonth = latestMonth([data.market, data.km]);
       data.month = coreMonth;
       state.lastData = data;
