@@ -274,8 +274,11 @@
       fetchAll('budget_targets', `select=vehicle_id,data_month,sales_budget,profit_target,target_level,sku${monthFilter}`)
     ]);
     const get = index => results[index].status === 'fulfilled' ? results[index].value : [];
-    const models = get(0).slice().sort((a, b) => vehicleOrder(a) - vehicleOrder(b));
-    if (models.length && typeof window.setVehicleRegistry === 'function') window.setVehicleRegistry(models);
+    const dbModels = get(0).slice().sort((a, b) => vehicleOrder(a) - vehicleOrder(b));
+    if (dbModels.length && typeof window.setVehicleRegistry === 'function') window.setVehicleRegistry(dbModels);
+    const models = typeof window.getVehicleRegistryModels === 'function'
+      ? window.getVehicleRegistryModels()
+      : dbModels;
     const market = get(1);
     const km = get(2);
     const budgets = get(3);

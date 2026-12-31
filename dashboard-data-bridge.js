@@ -78,6 +78,9 @@
     const title = text(document.getElementById('vehicleTitle')?.textContent);
     if (!title || title === '车型名称') return null;
     const models = await fetchTable('vehicle_models', 'select=id,name&is_active=eq.true');
+    const registry = typeof window.getVehicleRegistryModels === 'function' ? window.getVehicleRegistryModels() : [];
+    const route = registry.find(item => text(item.name).toLowerCase() === title.toLowerCase());
+    if (route?.id) return models.find(model => model.id === route.id) || null;
     return models.find(model => text(model.name).toLowerCase() === title.toLowerCase()) || null;
   }
 

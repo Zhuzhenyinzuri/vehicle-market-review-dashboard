@@ -33,29 +33,39 @@
 </section><div class="footer">架构说明：一个HTML、一个车型总览、一个可复用车型详情模板。点击不同车型时只替换数据，不复制页面代码。</div></main></div>
 <script>
 let vehicles=[{id:'rzr',name:'Polaris RZR',brand:'Polaris'},{id:'ranger',name:'Polaris Ranger',brand:'Polaris'},{id:'general',name:'Polaris General',brand:'Polaris'},{id:'talon',name:'Honda Talon',brand:'Honda'},{id:'pioneer',name:'Honda Pioneer',brand:'Honda'},{id:'uforce',name:'CFMOTO UForce',brand:'CFMOTO'},{id:'zforce',name:'CFMOTO ZForce',brand:'CFMOTO'}];
+const configuredVehicles=vehicles.map(item=>({...item}));
 const VEHICLE_ORDER=['rzr','ranger','general','talon','pioneer','uforce','zforce'];
 const vehicleOrder=id=>{const index=VEHICLE_ORDER.indexOf(id);return index===-1?VEHICLE_ORDER.length:index};
 let orderedVehicles=vehicles.slice().sort((a,b)=>vehicleOrder(a.id)-vehicleOrder(b.id));
 const nav=document.getElementById('vehicleNav'),rows=document.getElementById('portfolioRows');
 const slugifyVehicle=value=>String(value??'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'vehicle';
+const normalizeVehicleName=value=>String(value??'').trim().toLowerCase().replace(/[^a-z0-9]+/g,'');
+const vehicleNameAliases={
+  'cfmotouforce':['cfmotouforce','uforce'],
+  'cfmotozforce':['cfmotozforce','zforce']
+};
 function setVehicleRegistry(models){
-  const previousIds=new Map(vehicles.map(item=>[String(item.name??'').trim().toLowerCase(),item.id]));
+  const dbModels=Array.isArray(models)?models:[];
+  const usedDbIds=new Set();
+  const findDbModel=item=>{
+    const key=normalizeVehicleName(item.name);
+    const candidates=vehicleNameAliases[key]||[key];
+    return dbModels.find(model=>!usedDbIds.has(model.id)&&candidates.includes(normalizeVehicleName(model.name)));
+  };
   const used=new Set();
-  vehicles=(Array.isArray(models)?models:[]).map(model=>{
-    const name=String(model?.name??'').trim();
-    const base=previousIds.get(name.toLowerCase())||slugifyVehicle(name);
-    let id=base;
-    let suffix=2;
-    while(used.has(id)){id=`${base}-${suffix}`;suffix+=1;}
-    used.add(id);
-    return {id,name,brand:String(model?.brand??'').trim(),dbId:model?.id};
-  }).filter(item=>item.name);
+  vehicles=configuredVehicles.map(item=>{
+    const model=findDbModel(item);
+    if(model) usedDbIds.add(model.id);
+    return {...item,dbId:model?.id||null,dbName:model?.name||''};
+  });
+  vehicles.forEach(item=>used.add(item.id));
   orderedVehicles=vehicles.slice();
   nav.innerHTML=orderedVehicles.map(v=>`<button data-open="${v.id}">${v.name}</button>`).join('');
   const activeId=location.hash.startsWith('#vehicle/')?location.hash.split('/')[1]:'';
   document.querySelectorAll('.nav button').forEach(button=>button.classList.toggle('active',button.dataset.open===activeId));
 }
 window.setVehicleRegistry=setVehicleRegistry;
+window.getVehicleRegistryModels=()=>vehicles.map(item=>({id:item.dbId||null,name:item.name,brand:item.brand,routeId:item.id}));
 const placeholder='<td class="placeholder">待补充</td>';
 nav.innerHTML=orderedVehicles.map(v=>`<button data-open="${v.id}">${v.name}</button>`).join('');
 rows.innerHTML=orderedVehicles.map(v=>`<tr data-open="${v.id}" data-vehicle="${v.id}" data-name="${v.name.toLowerCase()}"><td><b>${v.name}</b></td>${placeholder.repeat(6)}<td><span class="status">待判断</span></td><td class="placeholder">待补充</td></tr>`).join('');
