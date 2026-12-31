@@ -671,8 +671,11 @@
     const head = document.querySelector('#productCoverageTable thead');
     const body = document.getElementById('productCoverageRows');
     if (!card || !summary || !notice || !wrap || !head || !body) return;
-    const currentRows = rowsAtMonth(data.market, data.month)
-      .filter(row => text(row.category_name))
+    const currentMarketRows = rowsAtMonth(data.market, data.month).filter(row => text(row.category_name));
+    const currentSource = currentMarketRows.length
+      ? currentMarketRows
+      : rowsAtMonth(data.category, data.month).filter(row => text(row.category_name));
+    const currentRows = currentSource
       .filter(row => !state.categoryVehicleLevel || text(row.vehicle_level) === state.categoryVehicleLevel);
     if (!currentRows.length) {
       summary.innerHTML = '<div><b>观察范围</b><span>待补充</span></div><div><b>优先补齐</b><span>待补充</span></div><div><b>低覆盖机会</b><span>待补充</span></div><div><b>覆盖状态</b><span>无匹配</span></div>';
@@ -680,8 +683,11 @@
       wrap.style.display = 'none';
       return;
     }
-    const priorRows = rowsAtMonth(data.market, previousMonth(data.month))
-      .filter(row => text(row.category_name))
+    const priorMarketRows = rowsAtMonth(data.market, previousMonth(data.month)).filter(row => text(row.category_name));
+    const priorSource = priorMarketRows.length
+      ? priorMarketRows
+      : rowsAtMonth(data.category, previousMonth(data.month)).filter(row => text(row.category_name));
+    const priorRows = priorSource
       .filter(row => !state.categoryVehicleLevel || text(row.vehicle_level) === state.categoryVehicleLevel);
     const submodelName = row => [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ') || '未分类子车型';
     const categories = [...new Set(currentRows.map(row => text(row.category_name)))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
