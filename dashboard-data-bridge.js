@@ -1283,6 +1283,12 @@
     mapping.innerHTML = `<b>${vehicleLabel} · ${monthLabel} 已复用现有上传数据</b><div class="fbt-mapping-list"><div class="fbt-mapping-row"><strong>${vehicleLabel} 市场 ASIN 映射</strong><span>${coverageText}</span></div><div class="fbt-mapping-row"><strong>${vehicleLabel} 订单关联映射</strong><span>${purchaseText}</span></div><div class="fbt-mapping-row"><strong>${vehicleLabel} 明细范围</strong><span>当前数据库保存的是该车型的汇总指标，没有保存主 ASIN、关联 ASIN 和关联 SKU 明细，因此此处不显示跨车型或空排名表。</span></div></div>`;
   }
   function renderCompetition(data) {
+    if (!document.getElementById('adAnalysisStyle')) {
+      const style = document.createElement('style');
+      style.id = 'adAnalysisStyle';
+      style.textContent = '.ad-analysis{margin-top:16px}.ad-analysis-title{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;margin:0 0 12px}.ad-analysis-title h2{margin:0;font-size:20px}.ad-analysis-method{color:var(--muted);font-size:11px;padding-top:5px}.ad-kpi-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}.ad-kpi-card{background:#fff;border:1px solid #d9e4ef;border-left:4px solid #e38a00;border-radius:8px;padding:13px 14px;min-height:96px}.ad-kpi-name{color:#52657d;font-size:12px}.ad-kpi-value{color:#173f73;font-size:25px;font-weight:780;margin:7px 0}.ad-kpi-meta{font-size:11px;color:#718096}.ad-summary{margin:0 0 14px;padding:12px 14px;border:1px solid #c8dcf6;border-radius:10px;background:#f5f9ff;color:#405777;line-height:1.6}.ad-analysis-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:14px}.ad-analysis-grid .card{min-width:0}.ad-analysis-grid h3{margin:0 0 10px;color:#173f73;font-size:16px}.ad-analysis-note{color:#718096;font-size:11px;margin:-4px 0 10px}@media(max-width:720px){.ad-kpi-grid,.ad-analysis-grid{grid-template-columns:1fr}.ad-analysis-title{display:block}.ad-analysis-method{margin-top:6px}}';
+      document.head.appendChild(style);
+    }
     const tables = document.querySelectorAll('#tab-competition table.table');
     const refundBody = tables[0]?.tBodies[0];
     const adBody = tables[1]?.tBodies[0];
@@ -1458,6 +1464,23 @@
       .filter(item => item.adRate >= 0.1)
       .sort((a, b) => b.adRate - a.adRate)
       .slice(0, 30);
+    const priorKm = aggregateKm(data.km, previousMonth(data.month));
+    const currentAdRate = km.netSales > 0 ? km.adSpend / km.netSales : null;
+    const priorAdRate = priorKm.netSales > 0 ? priorKm.adSpend / priorKm.netSales : null;
+    const adTable = adRows.length ? adRows.slice(0, 10).map(item => {
+      const row = item.row;
+      const sku = item.systemSku || (item.asin ? `ASIN ${item.asin}` : '待匹配');
+      const reason = item.adRate >= 0.2 ? '广告费率严重偏高' : '广告费率偏高';
+      return `<tr><td><b>${escapeHtml(sku)}</b></td><td>${money(row.km_net_sales)}</td><td>${money(row.km_ad_spend)}</td><td class="negative">${percent(item.adRate)}</td><td>${reason}</td></tr>`;
+    }).join('') : '<tr><td colspan="5" class="placeholder">当前月份没有达到 10% 广告费率阈值的 SKU</td></tr>';
+    const adPanel = document.getElementById('adAnalysis') || document.createElement('div');
+    adPanel.id = 'adAnalysis';
+    adPanel.className = 'ad-analysis';
+    adPanel.innerHTML = `<div class="ad-analysis-title"><div><h2>广告效率分析</h2><div class="note">广告花费、广告费率与异常 SKU 联动展示</div></div><div class="ad-analysis-method">口径：广告费率 = 广告花费 ÷ 销售净额</div></div><div class="ad-kpi-grid"><div class="ad-kpi-card"><div class="ad-kpi-name">广告花费</div><div class="ad-kpi-value">${money(km.adSpend)}</div><div class="ad-kpi-meta">环比 ${changeHtml(km.adSpend, priorKm.adSpend)}</div></div><div class="ad-kpi-card"><div class="ad-kpi-name">广告费率</div><div class="ad-kpi-value">${currentAdRate == null ? '待补充' : percent(currentAdRate)}</div><div class="ad-kpi-meta">环比 ${changeHtml(currentAdRate, priorAdRate, 'down')}</div></div><div class="ad-kpi-card"><div class="ad-kpi-name">转化率</div><div class="ad-kpi-value">${km.conversionRate == null ? '待补充' : percent(km.conversionRate)}</div><div class="ad-kpi-meta">流量 ${count(km.traffic)}　环比 ${changeHtml(km.conversionRate, priorKm.conversionRate, 'up')}</div></div></div><div class="ad-summary">${currentAdRate == null ? '当前月份缺少销售净额或广告花费，暂时无法计算广告费率。' : `本月广告花费 ${money(km.adSpend)}，广告费率 ${percent(currentAdRate)}，较上月 ${changeHtml(currentAdRate, priorAdRate, 'down')}。当前识别到 ${count(adRows.length)} 个广告费率达到 10% 的异常 SKU。`}</div><div class="ad-analysis-grid"><div class="card"><h3>广告异常 SKU TOP10</h3><div class="ad-analysis-note">按广告费率从高到低排序，仅展示广告费率 ≥ 10% 的 SKU。</div><div class="tablewrap"><table class="table refund-table"><thead><tr><th>系统SKU / ASIN</th><th>销售净额</th><th>广告花费</th><th>广告费率</th><th>异常判断</th></tr></thead><tbody>${adTable}</tbody></table></div></div><div class="card"><h3>广告判断</h3><div class="refund-insight-block"><b>优先关注</b><span>${adRows.length ? `先检查 ${escapeHtml(adRows[0].systemSku || `ASIN ${adRows[0].asin}`)}，其广告费率为 ${percent(adRows[0].adRate)}。` : '当前没有识别到高费率 SKU。'}</span></div><div class="refund-action-block"><b>建议动作</b><span>优先检查高费率 SKU 的关键词竞价、预算分配和 Listing 转化承接，再结合退款与客诉原因判断是否需要调整投放。</span></div></div></div>`;
+    const competitionTab = document.getElementById('tab-competition');
+    if (competitionTab && !adPanel.parentNode) competitionTab.prepend(adPanel);
+    const refundRatePanel = document.getElementById('refundRateAnalysis');
+    if (competitionTab && refundRatePanel) competitionTab.insertBefore(adPanel, refundRatePanel);
     if (refundBody) {
       refundBody.innerHTML = refundRows.length ? refundRows.map(item => {
         const row = item.row;
@@ -1643,7 +1666,10 @@
       panel = document.createElement('div');
       panel.id = 'refundRateAnalysis';
       panel.className = 'refund-analysis';
-      document.getElementById('tab-competition')?.prepend(panel);
+      const competitionTab = document.getElementById('tab-competition');
+      const adPanel = document.getElementById('adAnalysis');
+      if (competitionTab && adPanel) competitionTab.insertBefore(panel, adPanel.nextSibling);
+      else competitionTab?.prepend(panel);
     }
     const selectedName = state.refundCategory || '';
     panel.innerHTML = render(selectedName);
