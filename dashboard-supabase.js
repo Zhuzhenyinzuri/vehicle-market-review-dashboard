@@ -275,6 +275,7 @@
     ]);
     const get = index => results[index].status === 'fulfilled' ? results[index].value : [];
     const models = get(0).slice().sort((a, b) => vehicleOrder(a) - vehicleOrder(b));
+    if (models.length && typeof window.setVehicleRegistry === 'function') window.setVehicleRegistry(models);
     const market = get(1);
     const km = get(2);
     const budgets = get(3);
