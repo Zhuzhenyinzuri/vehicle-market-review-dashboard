@@ -664,7 +664,7 @@
   }
 
   function renderProductCoverage(data) {
-    const card = headingSection(document.getElementById('tab-product'), '产品覆盖与新品机会');
+    const card = headingSection(document.getElementById('tab-product'), '子车型 × 三级品类覆盖与行动');
     const summary = document.getElementById('productCoverageSummary');
     const notice = document.getElementById('productCoverageNotice');
     const wrap = document.getElementById('productCoverageWrap');
