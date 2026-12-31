@@ -1047,6 +1047,11 @@
     const priorAbaByKeyword = new Map(dedupeByKeyword(priorAbaRows).map(row => [text(row.keyword).toLowerCase(), row]));
     const rowRank = row => number(row?.search_frequency_rank) || null;
     const kmSlotCount = row => [1, 2, 3].filter(index => /kemimoto/i.test(`${text(row?.[`brand_${index}`])} ${text(row?.[`title_${index}`])}`)).length;
+    const rankDelta = row => {
+      const current = rowRank(row);
+      const prior = rowRank(priorAbaByKeyword.get(text(row?.keyword).toLowerCase()));
+      return current && prior ? prior - current : null;
+    };
     const slotChangeHtml = row => {
       const prior = priorAbaByKeyword.get(text(row?.keyword).toLowerCase());
       if (!prior) return '<span class="placeholder">待补充</span>';
