@@ -1535,8 +1535,9 @@
       const sku = text(row.system_sku || row.sku || row.platform_sku);
       if (asin && sku && !systemSkuByAsin.has(asin)) systemSkuByAsin.set(asin, sku);
     });
-    const topCategories = [...currentGroups.values()].sort((a, b) => b.refund - a.refund).slice(0, 3);
-    const categoryOptions = [...currentGroups.values()].sort((a, b) => b.refund - a.refund).map(item => item.name);
+    const displayGroups = [...currentGroups.values()].filter(item => item.name !== '未分类');
+    const topCategories = displayGroups.sort((a, b) => b.refund - a.refund).slice(0, 3);
+    const categoryOptions = displayGroups.sort((a, b) => b.refund - a.refund).map(item => item.name);
     const render = selectedName => {
       const selected = selectedName && currentGroups.has(selectedName) ? currentGroups.get(selectedName) : null;
       const selectedPrior = selected ? priorGroups.get(selected.name) : null;
