@@ -197,7 +197,50 @@
     }).join('');
   }
 
+  function renderVehicleCategoryShare(models, marketRows, month) {
+    const body = document.getElementById('vehicleCategoryShareRows');
+    if (!body) return;
+    const currentRows = marketRows.filter(row => monthOf(row) === month);
+    const groupBy = (rows, keyOf) => {
+      const groups = new Map();
+      rows.forEach(row => {
+        const key = keyOf(row);
+        if (!key) return;
+        const item = groups.get(key) || { name: key, marketSales: 0, kmSales: 0 };
+        item.marketSales += number(row.market_sales);
+        item.kmSales += number(row.km_sales);
+        groups.set(key, item);
+      });
+      return [...groups.values()];
+    };
+    const rankGroups = groups => groups.sort((a, b) => (b.kmSales - a.kmSales) || (b.marketSales - a.marketSales));
+    const submodelName = row => [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ');
+    body.innerHTML = models.map(model => {
+      const rows = currentRows.filter(row => row.vehicle_id === model.id);
+      const submodels = rankGroups(groupBy(rows, submodelName));
+      const categories = rankGroups(groupBy(rows, row => text(row.category_name) || text(row.category_level)));
+      const topSubmodel = submodels[0];
+      const topCategory = categories[0];
+      const topSales = topSubmodel?.kmSales || topSubmodel?.marketSales || 0;
+      const topMarketSales = topSubmodel?.marketSales || 0;
+      const share = topMarketSales > 0 && topSubmodel?.kmSales > 0 ? topSubmodel.kmSales / topMarketSales : null;
+      const status = topSubmodel || topCategory ? '已接入' : '待补充';
+      const link = (label, focus) => label
+        ? `<button type="button" class="table-link" data-open="${model.id}" data-focus-${focus}="${escapeHtml(label)}">${escapeHtml(label)}</button>`
+        : '<span class="placeholder">待补充</span>';
+      return `<tr data-open="${model.id}" data-name="${escapeHtml(model.name).toLowerCase()}" data-vehicle-id="${model.id}"><td><b>${escapeHtml(model.name)}</b></td><td>${link(topSubmodel?.name, 'submodel')}</td><td>${link(topCategory?.name, 'category')}</td><td>${topSales ? money(topSales) : '待补充'}</td><td>${share == null ? '待补充' : pct(share)}</td><td><span class="status">${status}</span></td></tr>`;
+    }).join('');
+  }
+
   document.addEventListener('click', event => {
+    const open = event.target.closest('[data-open]');
+    if (open && (open.dataset.focusSubmodel || open.dataset.focusCategory)) {
+      window.__vehicleFocus = {
+        vehicleId: open.dataset.open,
+        submodel: open.dataset.focusSubmodel || '',
+        category: open.dataset.focusCategory || ''
+      };
+    }
     const button = event.target.closest('[data-portfolio-trend-metric]');
     if (!button) return;
     portfolioTrendMetric = button.dataset.portfolioTrendMetric || 'sales';
@@ -219,7 +262,7 @@
     const monthFilter = startMonth ? `&data_month=gte.${startMonth}-01` : '';
     const results = await Promise.allSettled([
       fetchAll('vehicle_models', 'select=id,name,brand&is_active=eq.true&order=name'),
-      fetchAll('market_data', `select=vehicle_id,data_month,market_sales,market_units${monthFilter}`),
+      fetchAll('market_data', `select=vehicle_id,data_month,market_sales,market_units,km_sales,km_units,vehicle_level,model_year,category_level,category_name,brand,asin${monthFilter}`),
       fetchAll('km_monthly_data', `select=vehicle_id,data_month,sales,units,traffic,ad_spend,refund_amount,profit${monthFilter}`),
       fetchAll('budget_targets', `select=vehicle_id,data_month,sales_budget,profit_target,target_level,sku${monthFilter}`)
     ]);
@@ -283,6 +326,7 @@
     }
     renderMarketTable(stats);
     renderQualityTable(stats, km, budgets, month, previousMonth);
+    renderVehicleCategoryShare(models, market, month);
     renderPortfolioTrend(market, km);
     const homeSub = document.querySelector('#homePage .top .sub');
     if (homeSub) homeSub.textContent = `当前已接入 ${stats.filter(row => row.market.rows || row.km.rows).length} 个车型的市场与KM经营数据，点击车型可进入详情页。`;

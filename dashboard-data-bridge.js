@@ -2,7 +2,7 @@
   const config = window.SUPABASE_CONFIG;
   if (!config) return;
 
-  const state = { loading: false, lastKey: '', timer: null, lastData: null, vehicleId: '', trendMetric: 'sales', brandPeriod: 'mom', searchPeriod: 'mom', categoryPeriod: 'mom', categoryVehicleLevel: '', refundCategory: '', submodelDimension: 'vehicle', submodelPeriod: 'mom' };
+  const state = { loading: false, lastKey: '', timer: null, lastData: null, vehicleId: '', trendMetric: 'sales', brandPeriod: 'mom', searchPeriod: 'mom', categoryPeriod: 'mom', categoryVehicleLevel: '', refundCategory: '', submodelDimension: 'vehicle', submodelPeriod: 'mom', detailSubmodel: '', detailCategory: '' };
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
@@ -547,10 +547,27 @@
       ...data.market, ...data.km, ...data.budget, ...data.category, ...data.vehicleShare,
       ...data.aba, ...data.opportunity, ...data.fbt, ...data.complaints
     ].map(monthOf).filter(Boolean))].sort().reverse();
-    const monthSelect = document.querySelector('#vehiclePage .controls select');
+    const monthSelect = document.getElementById('detailMonthSelect') || document.querySelector('#vehiclePage .controls select');
     if (monthSelect && months.length) {
       monthSelect.innerHTML = months.map(month => `<option value="${month}">${month.slice(0, 4)}年${Number(month.slice(5, 7))}月</option>`).join('');
       monthSelect.value = data.month;
+    }
+    const currentRows = rowsAtMonth(data.market, data.month);
+    const submodels = [...new Set(currentRows.map(row => [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    const categories = [...new Set(currentRows.map(row => text(row.category_name)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    const submodelSelect = document.getElementById('detailSubmodelSelect');
+    const categorySelect = document.getElementById('detailCategorySelect');
+    if (submodelSelect) {
+      const selected = submodels.includes(state.detailSubmodel) ? state.detailSubmodel : '';
+      state.detailSubmodel = selected;
+      submodelSelect.innerHTML = '<option value="">全部</option>' + submodels.map(item => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('');
+      submodelSelect.value = selected;
+    }
+    if (categorySelect) {
+      const selected = categories.includes(state.detailCategory) ? state.detailCategory : '';
+      state.detailCategory = selected;
+      categorySelect.innerHTML = '<option value="">全部</option>' + categories.map(item => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('');
+      categorySelect.value = selected;
     }
   }
 
@@ -600,7 +617,10 @@
       if (state.submodelDimension === 'vehicle') return [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ');
       return fieldValue(row, definition.fields);
     };
-    const currentRows = rowsAtMonth(data.market, data.month);
+    const currentRows = rowsAtMonth(data.market, data.month).filter(row => {
+      const submodel = [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ');
+      return (!state.detailSubmodel || submodel === state.detailSubmodel) && (!state.detailCategory || text(row.category_name) === state.detailCategory);
+    });
     const sourceRows = state.submodelDimension === 'vehicle' && !currentRows.some(row => keyOf(row))
       ? rowsAtMonth(data.vehicleShare, data.month)
       : currentRows;
@@ -633,7 +653,10 @@
       return groups;
     };
     const groups = [...aggregateGroups(usableRows).values()].sort((a, b) => b.market_sales - a.market_sales).slice(0, 30);
-    const compareRows = rowsAtMonth(data.market, compareMonthValue).filter(row => keyOf(row));
+    const compareRows = rowsAtMonth(data.market, compareMonthValue).filter(row => {
+      const submodel = [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ');
+      return keyOf(row) && (!state.detailSubmodel || submodel === state.detailSubmodel) && (!state.detailCategory || text(row.category_name) === state.detailCategory);
+    });
     const compareGroups = aggregateGroups(compareRows);
     const totalMarketSales = sum(usableRows, 'market_sales');
     const top = groups[0];
@@ -739,9 +762,10 @@
       filter.innerHTML = '<option value="">全部三级车型</option>' + levels.map(level => `<option value="${escapeHtml(level)}">${escapeHtml(level)}</option>`).join('');
       filter.value = selected;
     }
-    const filteredRows = state.categoryVehicleLevel
-      ? rows.filter(row => text(row.vehicle_level) === state.categoryVehicleLevel)
-      : rows;
+    const filteredRows = rows.filter(row =>
+      (!state.categoryVehicleLevel || text(row.vehicle_level) === state.categoryVehicleLevel) &&
+      (!state.detailCategory || text(row.category_name) === state.detailCategory)
+    );
     const target = document.getElementById('categoryRows');
     const summary = document.getElementById('categorySummary');
     const periodText = state.categoryPeriod === 'yoy' ? '同比' : '环比';
@@ -1482,6 +1506,12 @@
         return;
       }
       state.vehicleId = vehicle.id;
+      const pendingFocus = window.__vehicleFocus;
+      if (pendingFocus?.vehicleId === vehicle.id) {
+        state.detailSubmodel = text(pendingFocus.submodel);
+        state.detailCategory = text(pendingFocus.category);
+        window.__vehicleFocus = null;
+      }
       const coreSets = await Promise.allSettled([
         fetchTable('market_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('km_monthly_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
@@ -1537,6 +1567,12 @@
       renderCompetition(data);
       renderRefundAnalysis(data);
       renderActions(data);
+      if (state.detailSubmodel || state.detailCategory) {
+        const target = state.detailSubmodel
+          ? [...document.querySelectorAll('#tab-overview .card')].find(card => text(card.querySelector('h2')?.textContent).includes('子车型'))
+          : headingSection(document.getElementById('tab-product'), '品类表现');
+        if (target) setTimeout(() => target.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+      }
     } catch (error) {
       console.error('dashboard data bridge', error);
     } finally {
@@ -1599,6 +1635,44 @@
     });
   });
   document.addEventListener('change', event => {
+    if (event.target?.id === 'detailMonthSelect') {
+      if (state.lastData) {
+        state.lastData.month = event.target.value || state.lastData.month;
+        state.detailSubmodel = '';
+        state.detailCategory = '';
+        renderFilters(state.lastData);
+        renderOverview(state.lastData);
+        renderMarketOverview(state.lastData);
+        renderBrandCompetition(state.lastData);
+        renderBudget(state.lastData);
+        renderCategories(state.lastData);
+        renderProductCoverage(state.lastData);
+        renderSearch(state.lastData);
+        renderOpportunity(state.lastData);
+        renderFbt(state.lastData);
+        renderCompetition(state.lastData);
+        renderRefundAnalysis(state.lastData);
+        renderActions(state.lastData);
+      }
+      return;
+    }
+    if (event.target?.id === 'detailSubmodelSelect') {
+      state.detailSubmodel = event.target.value || '';
+      if (state.lastData) {
+        renderSubmodels(state.lastData, aggregateMarket(state.lastData.market, state.lastData.month), aggregateKm(state.lastData.km, state.lastData.month));
+        renderProductCoverage(state.lastData);
+      }
+      return;
+    }
+    if (event.target?.id === 'detailCategorySelect') {
+      state.detailCategory = event.target.value || '';
+      if (state.lastData) {
+        renderSubmodels(state.lastData, aggregateMarket(state.lastData.market, state.lastData.month), aggregateKm(state.lastData.km, state.lastData.month));
+        renderCategories(state.lastData);
+        renderProductCoverage(state.lastData);
+      }
+      return;
+    }
     if (event.target?.id === 'refundCategorySelect') {
       state.refundCategory = event.target.value || '';
       if (state.lastData) renderRefundAnalysis(state.lastData);
