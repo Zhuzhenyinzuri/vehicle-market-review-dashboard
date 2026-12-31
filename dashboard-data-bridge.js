@@ -1474,10 +1474,11 @@
       state.vehicleId = vehicle.id;
       const coreSets = await Promise.allSettled([
         fetchTable('market_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
-        fetchTable('km_monthly_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc')
+        fetchTable('km_monthly_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
+        fetchTable('budget_targets', 'select=*&vehicle_id=eq.' + vehicle.id + '&sku=eq.%E5%90%88%E8%AE%A1&order=data_month.desc,id.asc')
       ]);
       const coreGet = index => coreSets[index].status === 'fulfilled' ? coreSets[index].value : [];
-      const data = { market: coreGet(0), km: coreGet(1), budget: [], category: [], vehicleShare: [], aba: [], opportunity: [], fbt: [], complaints: [] };
+      const data = { market: coreGet(0), km: coreGet(1), budget: coreGet(2), category: [], vehicleShare: [], aba: [], opportunity: [], fbt: [], complaints: [] };
       const coreMonth = latestMonth([data.market, data.km]);
       data.month = coreMonth;
       state.lastData = data;
@@ -1499,7 +1500,8 @@
         fetchTable('customer_complaints', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc')
       ]);
       const secondaryGet = index => secondarySets[index].status === 'fulfilled' ? secondarySets[index].value : [];
-      data.budget = secondaryGet(0);
+      const budgetSecondary = secondaryGet(0);
+      if (budgetSecondary.length) data.budget = budgetSecondary;
       data.category = secondaryGet(1);
       data.vehicleShare = secondaryGet(2);
       data.aba = secondaryGet(3);
