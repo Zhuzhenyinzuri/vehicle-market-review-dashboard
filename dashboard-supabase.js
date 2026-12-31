@@ -27,6 +27,20 @@
     }
   }
 
+  async function fetchLatestMonth(table) {
+    const response = await fetch(`${config.url}/rest/v1/${table}?select=data_month&order=data_month.desc&limit=1`, { headers });
+    if (!response.ok) throw new Error(`${table}: ${response.status}`);
+    const rows = await response.json();
+    return monthOf(rows[0]);
+  }
+
+  function shiftMonth(month, offset) {
+    const [year, monthNumber] = text(month).split('-').map(Number);
+    if (!year || !monthNumber) return '';
+    const date = new Date(Date.UTC(year, monthNumber - 1 + offset, 1));
+    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+  }
+
   function aggregate(rows, month, fieldMap) {
     const grouped = new Map();
     rows.filter(row => monthOf(row) === month).forEach(row => {
@@ -193,11 +207,23 @@
     if (portfolioTrendData) renderPortfolioTrend(portfolioTrendData.marketRows, portfolioTrendData.kmRows);
   });
   async function load() {
+    const latestResults = await Promise.allSettled([
+      fetchLatestMonth('market_data'),
+      fetchLatestMonth('km_monthly_data'),
+      fetchLatestMonth('budget_targets')
+    ]);
+    const latestMonths = latestResults
+      .filter(result => result.status === 'fulfilled' && result.value)
+      .map(result => result.value)
+      .sort();
+    const latestMonth = latestMonths[latestMonths.length - 1] || '';
+    const startMonth = shiftMonth(latestMonth, -12);
+    const monthFilter = startMonth ? `&data_month=gte.${startMonth}-01` : '';
     const results = await Promise.allSettled([
       fetchAll('vehicle_models', 'select=id,name,brand&is_active=eq.true&order=name'),
-      fetchAll('market_data', 'select=vehicle_id,data_month,market_sales,market_units'),
-      fetchAll('km_monthly_data', 'select=vehicle_id,data_month,sales,units,traffic,ad_spend,refund_amount,profit'),
-      fetchAll('budget_targets', 'select=vehicle_id,data_month,sales_budget,profit_target,target_level,sku')
+      fetchAll('market_data', `select=vehicle_id,data_month,market_sales,market_units${monthFilter}`),
+      fetchAll('km_monthly_data', `select=vehicle_id,data_month,sales,units,traffic,ad_spend,refund_amount,profit${monthFilter}`),
+      fetchAll('budget_targets', `select=vehicle_id,data_month,sales_budget,profit_target,target_level,sku${monthFilter}`)
     ]);
     const get = index => results[index].status === 'fulfilled' ? results[index].value : [];
     const models = get(0).slice().sort((a, b) => vehicleOrder(a) - vehicleOrder(b));
