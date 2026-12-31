@@ -1274,7 +1274,7 @@
     const badge = document.getElementById('fbtVehicleBadge');
     const metricTitle = document.getElementById('fbtMetricTitle');
     const mappingTitle = document.getElementById('fbtMappingTitle');
-    if (title) title.textContent = `${vehicleName} FBT关联购买率与覆盖率`;
+    if (title) title.textContent = `${vehicleName} FBT关联销售效果`;
     if (scope) scope.textContent = `当前车型：${vehicleName}｜数据月份：${data.month || '当前月份'}｜仅统计该车型已映射的 KEMIMOTO ASIN、订单和 FBT 采集结果`;
     if (badge) badge.textContent = `${vehicleName} · ${data.month || '当前月份'}`;
     if (metricTitle) metricTitle.textContent = `${vehicleName} FBT购买率与覆盖率汇总`;
@@ -1297,6 +1297,90 @@
     });
     const purchase = latestByMetric.get('association_rate');
     const coverage = latestByMetric.get('coverage_rate');
+    const targetRows = (data.fbt || []).filter(row => text(row.record_type) === 'FBT年度目标');
+    const targetFor = metric => {
+      const year = text(data.month).slice(0, 4);
+      return targetRows
+        .filter(row => text(row.metric_type) === metric && (!year || monthOf(row).slice(0, 4) === year))
+        .sort((a, b) => text(b.created_at).localeCompare(text(a.created_at)))[0] || null;
+    };
+    const purchaseTarget = targetFor('association_rate');
+    const coverageTarget = targetFor('coverage_rate');
+    const purchaseRate = purchase?.purchase_rate == null ? null : rateNumber(purchase.purchase_rate);
+    const coverageRate = coverage?.purchase_rate == null ? null : rateNumber(coverage.purchase_rate);
+    const purchaseTargetRate = purchaseTarget?.purchase_rate == null ? null : rateNumber(purchaseTarget.purchase_rate);
+    const coverageTargetRate = coverageTarget?.purchase_rate == null ? null : rateNumber(coverageTarget.purchase_rate);
+    const gapText = (actual, target) => {
+      if (actual == null || target == null) return '待补充';
+      const gap = actual - target;
+      return `${gap >= 0 ? '+' : ''}${(gap * 100).toFixed(1)}个百分点`;
+    };
+    const gapClass = (actual, target) => actual == null || target == null ? '' : actual >= target ? 'positive' : 'negative';
+    const conclusion = document.getElementById('fbtConclusion');
+    if (conclusion) {
+      if (!purchase && !coverage) {
+        conclusion.innerHTML = `<b>${vehicleLabel} FBT经营结论</b><p>当前月份暂无 FBT 汇总数据，上传 FBT 采集结果和订单数据后，将判断关联购买是否形成实际销售机会。</p>`;
+      } else {
+        const purchaseSentence = purchaseRate == null
+          ? '关联购买率待补充'
+          : `关联购买率为 <strong>${percent(purchaseRate)}</strong>${purchaseTargetRate == null ? '' : `，年度目标 ${percent(purchaseTargetRate)}，目标差距 <span class="${gapClass(purchaseRate, purchaseTargetRate)}">${gapText(purchaseRate, purchaseTargetRate)}</span>`}`;
+        const coverageSentence = coverageRate == null
+          ? '关联覆盖率待补充'
+          : `关联覆盖率为 <strong>${percent(coverageRate)}</strong>${coverageTargetRate == null ? '' : `，年度目标 ${percent(coverageTargetRate)}，目标差距 <span class="${gapClass(coverageRate, coverageTargetRate)}">${gapText(coverageRate, coverageTargetRate)}</span>`}`;
+        const action = coverageRate != null && purchaseRate != null && coverageRate < 0.5 && purchaseRate < 0.05
+          ? '当前优先动作是扩大高销量 ASIN 的 FBT覆盖，并检查详情页关联推荐承接。'
+          : coverageRate != null && purchaseRate != null && coverageRate >= 0.5 && purchaseRate < 0.05
+            ? '当前已有一定 FBT覆盖，但关联购买转化偏低，优先检查组合匹配、价格和详情页推荐位置。'
+            : coverageRate != null && purchaseRate != null && coverageRate >= 0.5 && purchaseRate >= 0.05
+              ? '当前 FBT关联链路已形成，建议固化高频组合并复制到相近子车型。'
+              : '当前先补齐覆盖率和购买率数据，再判断具体经营动作。';
+        conclusion.innerHTML = `<b>${vehicleLabel} FBT经营结论</b><p>${purchaseSentence}。${coverageSentence}。</p><p>${action}</p>`;
+      }
+    }
+    const kpiMeta = document.querySelector('[data-fbt-kpi-meta="purchase-rate"]');
+    if (kpiMeta) kpiMeta.innerHTML = `年度目标：${purchaseTargetRate == null ? '待补充' : percent(purchaseTargetRate)}<br>目标差距：<span class="${gapClass(purchaseRate, purchaseTargetRate)}">${gapText(purchaseRate, purchaseTargetRate)}</span>`;
+    const coverageMeta = document.querySelector('[data-fbt-kpi-meta="coverage-rate"]');
+    if (coverageMeta) coverageMeta.innerHTML = `年度目标：${coverageTargetRate == null ? '待补充' : percent(coverageTargetRate)}<br>目标差距：<span class="${gapClass(coverageRate, coverageTargetRate)}">${gapText(coverageRate, coverageTargetRate)}</span>`;
+    const purchaseCountMeta = document.querySelector('[data-fbt-kpi-meta="purchase-count"]');
+    if (purchaseCountMeta) purchaseCountMeta.innerHTML = `KM订单总数：${purchase ? count(purchase.main_order_count) : '待补充'}`;
+    const coverageCountMeta = document.querySelector('[data-fbt-kpi-meta="coverage-count"]');
+    if (coverageCountMeta) coverageCountMeta.innerHTML = `KM ASIN总数：${coverage ? count(coverage.main_order_count) : '待补充'}`;
+    const trendTarget = document.getElementById('fbtTrendChart');
+    if (trendTarget) {
+      const latestMonthMetric = new Map();
+      (data.fbt || []).filter(row => text(row.record_type) !== 'FBT年度目标' && monthOf(row)).forEach(row => {
+        const key = `${monthOf(row)}|${text(row.metric_type)}`;
+        const previous = latestMonthMetric.get(key);
+        if (!previous || text(row.created_at) > text(previous.created_at)) latestMonthMetric.set(key, row);
+      });
+      const trendMonths = [...new Set([...latestMonthMetric.keys()].map(key => key.split('|')[0]))].sort().slice(-13);
+      const trendRows = trendMonths.map(month => ({ month, purchase: latestMonthMetric.get(`${month}|association_rate`), coverage: latestMonthMetric.get(`${month}|coverage_rate`) }));
+      const values = trendRows.flatMap(row => [row.purchase?.purchase_rate, row.coverage?.purchase_rate]).filter(value => value !== null && value !== undefined).map(rateNumber);
+      if (trendRows.length < 2 || !values.length) {
+        trendTarget.querySelector('svg').innerHTML = '';
+        trendTarget.querySelector('.chart-empty').style.display = '';
+      } else {
+        trendTarget.querySelector('.chart-empty').style.display = 'none';
+        const width = 760;
+        const height = 285;
+        const left = 58;
+        const right = 24;
+        const top = 22;
+        const bottom = 47;
+        const maxValue = Math.max(...values, purchaseTargetRate || 0, coverageTargetRate || 0, 0.1);
+        const x = index => left + (width - left - right) * index / Math.max(trendRows.length - 1, 1);
+        const y = value => top + (height - top - bottom) * (1 - value / maxValue);
+        const line = (metric, color) => {
+          const points = trendRows.map((row, index) => row[metric] ? `${x(index).toFixed(1)},${y(rateNumber(row[metric].purchase_rate)).toFixed(1)}` : '').filter(Boolean).join(' ');
+          const dots = trendRows.map((row, index) => row[metric] ? `<circle cx="${x(index).toFixed(1)}" cy="${y(rateNumber(row[metric].purchase_rate)).toFixed(1)}" r="3" fill="#fff" stroke="${color}" stroke-width="1.7"/><text class="chart-value" fill="${color}" x="${x(index).toFixed(1)}" y="${Math.max(top + 10, y(rateNumber(row[metric].purchase_rate)) - 8).toFixed(1)}" text-anchor="middle">${percent(rateNumber(row[metric].purchase_rate))}</text>` : '').join('');
+          return points ? `<polyline points="${points}" fill="none" stroke="${color}" stroke-width="2.5"/>${dots}` : '';
+        };
+        const grid = [0, 0.25, 0.5, 0.75, 1].map(step => { const value = maxValue * step; const yy = y(value); return `<line class="chart-grid" x1="${left}" y1="${yy.toFixed(1)}" x2="${width - right}" y2="${yy.toFixed(1)}"/><text class="chart-label" x="${left - 8}" y="${(yy + 4).toFixed(1)}" text-anchor="end">${percent(value)}</text>`; }).join('');
+        const labels = trendRows.map((row, index) => `<text class="chart-label" x="${x(index).toFixed(1)}" y="${height - 18}" text-anchor="middle">${escapeHtml(row.month.slice(5))}月</text>`).join('');
+        const targetLine = purchaseTargetRate == null ? '' : `<line x1="${left}" y1="${y(purchaseTargetRate).toFixed(1)}" x2="${width - right}" y2="${y(purchaseTargetRate).toFixed(1)}" stroke="#b87510" stroke-width="1.5" stroke-dasharray="5 4"/><text class="chart-label" fill="#b87510" x="${width - right}" y="${Math.max(top + 10, y(purchaseTargetRate) - 5).toFixed(1)}" text-anchor="end">目标 ${percent(purchaseTargetRate)}</text>`;
+        trendTarget.querySelector('svg').innerHTML = `${grid}<line class="chart-axis" x1="${left}" y1="${top}" x2="${left}" y2="${height - bottom}"/><line class="chart-axis" x1="${left}" y1="${height - bottom}" x2="${width - right}" y2="${height - bottom}"/>${targetLine}${line('purchase', '#3267d6')}${line('coverage', '#0b946d')}${labels}`;
+      }
+    }
     const parseNoteNumber = (value, pattern) => {
       const match = text(value).match(pattern);
       return match ? Number(match[1]) : null;
@@ -1305,8 +1389,8 @@
     const orderLines = parseNoteNumber(purchase?.notes, /订单明细\s*(\d+)\s*行/);
     const matchedSkuLines = parseNoteNumber(purchase?.notes, /SKU\s*匹配\s*(\d+)\s*行/);
     const values = [
-      purchase?.purchase_rate == null ? '待补充' : percent(purchase.purchase_rate),
-      coverage?.purchase_rate == null ? '待补充' : percent(coverage.purchase_rate),
+      purchaseRate == null ? '待补充' : percent(purchaseRate),
+      coverageRate == null ? '待补充' : percent(coverageRate),
       count(purchase?.purchase_count || 0),
       count(coverage?.related_item_count || 0)
     ];
@@ -1323,7 +1407,7 @@
         const total = row.main_order_count;
         const label = isCoverage ? `${vehicleName} FBT关联覆盖率` : `${vehicleName} FBT关联购买率`;
         const definition = isCoverage ? `${vehicleName} 已覆盖 KEMIMOTO ASIN / ${vehicleName} KEMIMOTO ASIN 总数` : `${vehicleName} 发生关联购买订单 / ${vehicleName} KM订单总数`;
-        return `<tr><td>${label}</td><td>${definition}</td><td>${count(confirmed)}</td><td>${count(total)}</td><td>${percent(row.purchase_rate)}</td><td>${escapeHtml(row.notes || '已接入汇总指标')}</td><td><span class="status">已接入</span></td></tr>`;
+        return `<tr><td>${label}</td><td>${definition}</td><td>${count(confirmed)}</td><td>${count(total)}</td><td>${percent(rateNumber(row.purchase_rate))}</td><td>${escapeHtml(row.notes || '已接入汇总指标')}</td><td><span class="status">已接入</span></td></tr>`;
       }).join('') : '<tr><td colspan="7" class="placeholder">当前月份没有 FBT 汇总数据</td></tr>';
     }
 
