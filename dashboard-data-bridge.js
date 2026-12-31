@@ -552,7 +552,7 @@
       const style = document.createElement('style');
       style.id = 'submodel-analysis-style';
       style.textContent = `
-        .submodel-analysis .head{margin-bottom:14px}.submodel-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+        .submodel-analysis .head{margin-bottom:14px}.submodel-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.submodel-period-label{font-size:12px;color:#40536b;background:#f4f7fb;border:1px solid #d7e0eb;border-radius:999px;padding:5px 9px;white-space:nowrap}
         .submodel-summary{margin:0 0 12px;border-left:0;border:1px solid #c8dcf6;background:#eef6ff;font-size:15px}.submodel-summary-lines{display:grid;gap:5px}.submodel-summary-line{line-height:1.55}.submodel-summary-line b{color:#173f73}
         .submodel-grid{display:grid;grid-template-columns:1.2fr .8fr;gap:14px;margin-bottom:14px}.submodel-mini{border:1px solid var(--line);border-radius:10px;padding:13px;background:#fbfdff}
         .submodel-mini h3{margin:0 0 10px;font-size:14px;color:#173f73}.submodel-bar-row{display:grid;grid-template-columns:minmax(150px,1.1fr) 1fr 115px;gap:10px;align-items:center;margin:10px 0}
@@ -565,7 +565,7 @@
     }
     if (!section.dataset.submodelEnhanced) {
       section.classList.add('submodel-analysis');
-      section.innerHTML = `<div class="head"><div><h2>3. 子车型与价格段市场表现</h2><div class="note">按子车型 / 年款和价格段拆解市场规模、KM份额与增长方向，三级品类明细统一在“产品与品类”页面查看</div></div><div class="submodel-controls"><div class="segmented" id="submodelDimension"><button class="active" data-submodel-dimension="vehicle">子车型 / 年款</button><button data-submodel-dimension="price">价格段</button></div><div class="segmented" id="submodelPeriod"><button class="active" data-submodel-period="mom">环比</button><button data-submodel-period="yoy">同比</button></div></div></div><div id="submodelSummary" class="conclusion submodel-summary">待补充</div><div class="submodel-grid"><div class="submodel-mini"><h3>市场销售额结构</h3><div id="submodelBars"></div></div><div class="submodel-mini"><h3>维度判断</h3><div id="submodelInsight" class="submodel-insight">待补充</div></div></div><div class="tablewrap"><table id="submodelTable" class="table"><thead><tr><th>分析维度</th><th>市场销售额</th><th>市场销量</th><th data-submodel-period-heading="market">环比</th><th>KM销售额</th><th data-submodel-period-heading="km">环比</th><th>KM销售额市占</th><th>市占变化</th><th>KM销量</th><th>KM销量市占</th><th>KM覆盖品类数</th><th>经营判断</th></tr></thead><tbody id="submodelRows"></tbody></table></div><div class="submodel-method">市场增长和 KM 增长按当前月份与对比月份计算。市占 = KM销售额 ÷ 市场销售额。绿色表示指标变好，红色表示指标变差，缺少对比月份时显示“—”。三级品类经营明细请在“产品与品类”页面查看。</div>`;
+      section.innerHTML = `<div class="head"><div><h2>3. 子车型与价格段市场表现</h2><div class="note">按子车型 / 年款和价格段拆解市场规模、KM份额与增长方向，三级品类明细统一在“产品与品类”页面查看</div></div><div class="submodel-controls"><div class="segmented" id="submodelDimension"><button class="active" data-submodel-dimension="vehicle">子车型 / 年款</button><button data-submodel-dimension="price">价格段</button></div><div class="segmented" id="submodelPeriod"><button class="active" data-submodel-period="mom" aria-pressed="true">环比</button><button data-submodel-period="yoy" aria-pressed="false">同比</button></div><span class="submodel-period-label" data-submodel-period-label>当前对比口径：环比</span></div></div><div id="submodelSummary" class="conclusion submodel-summary">待补充</div><div class="submodel-grid"><div class="submodel-mini"><h3>市场销售额结构</h3><div id="submodelBars"></div></div><div class="submodel-mini"><h3>维度判断</h3><div id="submodelInsight" class="submodel-insight">待补充</div></div></div><div class="tablewrap"><table id="submodelTable" class="table"><thead><tr><th>分析维度</th><th>市场销售额</th><th>市场销量</th><th data-submodel-period-heading="market">环比</th><th>KM销售额</th><th data-submodel-period-heading="km">环比</th><th>KM销售额市占</th><th>市占变化</th><th>KM销量</th><th>KM销量市占</th><th>KM覆盖品类数</th><th>经营判断</th></tr></thead><tbody id="submodelRows"></tbody></table></div><div class="submodel-method">市场增长和 KM 增长按当前月份与对比月份计算。市占 = KM销售额 ÷ 市场销售额。绿色表示指标变好，红色表示指标变差，缺少对比月份时显示“—”。三级品类经营明细请在“产品与品类”页面查看。</div>`;
       section.dataset.submodelEnhanced = '1';
       section.querySelectorAll('[data-submodel-dimension]').forEach(button => button.addEventListener('click', () => {
         state.submodelDimension = button.dataset.submodelDimension || 'vehicle';
@@ -575,6 +575,7 @@
       section.querySelectorAll('[data-submodel-period]').forEach(button => button.addEventListener('click', () => {
         state.submodelPeriod = button.dataset.submodelPeriod || 'mom';
         section.querySelectorAll('[data-submodel-period]').forEach(item => item.classList.toggle('active', item === button));
+        section.querySelectorAll('[data-submodel-period]').forEach(item => item.setAttribute('aria-pressed', item === button ? 'true' : 'false'));
         if (state.lastData) renderSubmodels(state.lastData, aggregateMarket(state.lastData.market, state.lastData.month), aggregateKm(state.lastData.km, state.lastData.month));
       }));
     }
@@ -638,10 +639,12 @@
     const momGrowthRows = growthRows(compareGroups);
     const yoyGrowthRows = growthRows(yoyCompareGroups);
     const topMarketText = allGroups.slice(0, 3).map(row => escapeHtml(row.name)).join(' > ') || '待补充';
-    const momTopText = momGrowthRows.filter(row => row.growth > 0).sort((a, b) => b.growth - a.growth).slice(0, 2).map(row => escapeHtml(row.name)).join(' > ') || '待补充';
-    const yoyDownText = yoyGrowthRows.filter(row => row.growth < 0).sort((a, b) => a.growth - b.growth).slice(0, 3).map(row => escapeHtml(row.name)).join(' > ') || '待补充';
+    const periodText = state.submodelPeriod === 'yoy' ? '同比' : '环比';
+    const periodGrowthRows = state.submodelPeriod === 'yoy' ? yoyGrowthRows : momGrowthRows;
+    const periodUpText = periodGrowthRows.filter(row => row.growth > 0).sort((a, b) => b.growth - a.growth).slice(0, 2).map(row => escapeHtml(row.name)).join(' > ') || '待补充';
+    const periodDownText = periodGrowthRows.filter(row => row.growth < 0).sort((a, b) => a.growth - b.growth).slice(0, 3).map(row => escapeHtml(row.name)).join(' > ') || '待补充';
     const summaryNoun = state.submodelDimension === 'vehicle' ? '车型' : '价格段';
-    summary.innerHTML = `<div class="submodel-summary-lines"><div class="submodel-summary-line"><b>${escapeHtml(data.month || '当前月份')} · ${escapeHtml(definition.label)}：</b>共 ${count(allGroups.length)} 个分组。销售额最大的分组为 <strong>${escapeHtml(top.name)}</strong>，市场销售额 <strong>${money(top.market_sales)}</strong>，结构占比 <strong>${percent(topShare)}</strong>${topKmShare == null ? '' : `，KM销售额市占 <strong>${percent(topKmShare)}</strong>`}。</div><div class="submodel-summary-line"><b>市场销售额排名前三${summaryNoun}：</b>${topMarketText}</div><div class="submodel-summary-line"><b>市场销售额环比上涨 Top2 ${summaryNoun}：</b>${momTopText}</div><div class="submodel-summary-line"><b>市场销售额同比下降 Top3 ${summaryNoun}：</b>${yoyDownText}</div></div>`;
+    summary.innerHTML = `<div class="submodel-summary-lines"><div class="submodel-summary-line"><b>${escapeHtml(data.month || '当前月份')} · ${escapeHtml(definition.label)}：</b>共 ${count(allGroups.length)} 个分组。当前对比口径为 <strong>${periodText}</strong>。销售额最大的分组为 <strong>${escapeHtml(top.name)}</strong>，市场销售额 <strong>${money(top.market_sales)}</strong>，结构占比 <strong>${percent(topShare)}</strong>${topKmShare == null ? '' : `，KM销售额市占 <strong>${percent(topKmShare)}</strong>`}。</div><div class="submodel-summary-line"><b>市场销售额排名前三${summaryNoun}：</b>${topMarketText}</div><div class="submodel-summary-line"><b>市场销售额${periodText}上涨 Top2 ${summaryNoun}：</b>${periodUpText}</div><div class="submodel-summary-line"><b>市场销售额${periodText}下降 Top3 ${summaryNoun}：</b>${periodDownText}</div></div>`;
     const maxSales = Math.max(...groups.slice(0, 8).map(row => row.market_sales), 1);
     bars.innerHTML = groups.slice(0, 8).map(row => `<div class="submodel-bar-row"><div class="submodel-bar-label" title="${escapeHtml(row.name)}">${escapeHtml(row.name)}</div><div class="submodel-bar-track"><div class="submodel-bar-fill" style="width:${Math.max(2, row.market_sales / maxSales * 100).toFixed(1)}%"></div></div><div class="submodel-bar-value">${money(row.market_sales)} · ${totalMarketSales ? percent(row.market_sales / totalMarketSales) : '—'}</div></div>`).join('');
     const growthHtml = value => value == null ? '<span>—</span>' : `<span class="${value >= 0 ? 'positive' : 'negative'}">${value >= 0 ? '+' : ''}${(value * 100).toFixed(1)}%</span>`;
@@ -669,8 +672,10 @@
       return `<tr><td><b>${escapeHtml(row.name)}</b></td><td>${money(row.market_sales)}</td><td>${count(row.market_units)}</td><td>${growthHtml(marketGrowth)}</td><td>${money(row.km_sales)}</td><td>${growthHtml(kmGrowth)}</td><td>${currentShare == null ? '待补充' : percent(currentShare)}</td><td>${pointHtml(shareDelta)}</td><td>${count(row.km_units)}</td><td>${unitShare == null ? '待补充' : percent(unitShare)}</td><td>${coverage ? count(coverage) : '0'}</td><td><span class="status ${result.cls === 'positive' ? 'positive' : result.cls === 'negative' ? 'negative' : ''}">${result.text}</span></td></tr>`;
     }).join('');
     insight.className = `submodel-insight ${topJudgement.cls === 'negative' ? 'risk' : topJudgement.cls === 'watch' ? 'watch' : ''}`;
-    const periodText = state.submodelPeriod === 'yoy' ? '同比' : '环比';
     insight.innerHTML = `<b>${escapeHtml(top.name)}</b> 当前判断为 <strong>${escapeHtml(topJudgement.text)}</strong>。${periodText}对比依据为市场销售额增长和 KM 销售额市占变化。${topJudgement.text === '扩张机会' ? '建议优先评估产品覆盖、广告投入和 Listing 承接。' : topJudgement.text === '重点风险' ? '建议优先拆解竞品抢占、价格变化和库存影响。' : '建议结合品类覆盖和经营质量持续观察。'}`;
+    const periodLabel = section.querySelector('[data-submodel-period-label]');
+    if (periodLabel) periodLabel.textContent = `当前对比口径：${periodText}`;
+    section.querySelectorAll('[data-submodel-period]').forEach(item => item.setAttribute('aria-pressed', item.dataset.submodelPeriod === state.submodelPeriod ? 'true' : 'false'));
     section.querySelectorAll('[data-submodel-period-heading]').forEach(element => { element.textContent = periodText; });
   }
 
