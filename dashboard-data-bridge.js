@@ -852,6 +852,9 @@
   }
 
   function renderProductCoverage(data) {
+    const existingCard = document.querySelector('.product-coverage-card');
+    if (existingCard) existingCard.remove();
+    return;
     const card = headingSection(document.getElementById('tab-product'), '子车型 × 三级品类覆盖与行动');
     const summary = document.getElementById('productCoverageSummary');
     const notice = document.getElementById('productCoverageNotice');
@@ -1008,6 +1011,18 @@
     const currentAdRate = km.sales ? km.adSpend / km.sales : null;
     const priorAdRate = priorKm.sales ? priorKm.adSpend / priorKm.sales : null;
     const periodMode = document.getElementById('searchPeriodMode');
+    const trafficSection = document.getElementById('trafficSummarySection');
+    if (trafficSection && !trafficSection.querySelector('[data-traffic-period-toggle]')) {
+      const head = trafficSection.querySelector('.head');
+      if (head) {
+        const toggle = document.createElement('div');
+        toggle.className = 'segmented';
+        toggle.dataset.trafficPeriodToggle = 'true';
+        toggle.setAttribute('aria-label', '流量与转化对比口径');
+        toggle.innerHTML = '<button class="active" data-search-period="mom">环比</button><button data-search-period="yoy">同比</button>';
+        head.appendChild(toggle);
+      }
+    }
     if (periodMode) {
       periodMode.querySelectorAll('[data-search-period]').forEach(button => {
         button.classList.toggle('active', button.dataset.searchPeriod === period);
@@ -1580,7 +1595,8 @@
       const insight = `退款金额 ${money(selectedTotal.refund)}，退款率 ${currentRate == null ? '待补充' : percent(currentRate)}，同比 ${escapeHtml(refundChange)}；${escapeHtml(topReason)}占退款/售后标签 ${selectedComplaintRows.length ? (topReasonCount / labelTotal * 100).toFixed(1) : '0.0'}%。`;
       const trouble = `${escapeHtml(topReason)}是首要退款原因，重点 SKU ${escapeHtml(topSku)} 退款 ${money(topSkuRefund)}${topSkuRate == null ? '' : `，退款率 ${percent(topSkuRate)}`}。`;
       const action = `优先复核退款金额 TOP10 SKU，按退款原因拆分运营可控项与产品问题，检查适配声明、安装说明、质量和 Listing 表达。`;
-      return `<div class="refund-analysis-title"><div><h2>退款分析</h2><div class="note">按品类查看退款金额、退款率、同比变化和退款原因，异常 SKU 统一在上方跟进表处理</div></div><div class="refund-analysis-method">口径：退款率 = 退款金额 ÷ KM销售额</div></div><div class="refund-kpi-grid">${categoryCards}</div><div class="refund-category-tabs">${categoryOptions.map(name => `<button class="segmented-button${selectedName === name ? ' active' : ''}" data-refund-category="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('')}<button class="segmented-button${!selectedName ? ' active' : ''}" data-refund-category="">三级品类合计</button></div>${detail}<div class="refund-analysis-grid"><div class="card refund-trend-card"><div class="head"><div><h3>${title}</h3><div class="note">退款率，节点直接标注数值</div></div></div><div class="refund-trend-chart">${trendChart}</div></div><div class="card refund-insight-card"><h3>Insight → Trouble → Key Action</h3><div class="refund-insight-block"><b>Insight | ${escapeHtml(data.month || '当前月份')}</b><span>${insight}</span></div><div class="refund-trouble-block"><b>Trouble</b><span>${trouble}</span></div><div class="refund-action-block"><b>Key Action | P0 | 0–30天</b><span>${action}</span></div></div></div><div class="refund-table-grid"><div class="card refund-reason-full"><h3>退款原因 TOP10</h3><div class="tablewrap"><table class="table refund-table"><thead><tr><th>退款原因</th><th>本期数量</th><th>占比</th><th>同比变化</th></tr></thead><tbody>${reasonTable}</tbody></table></div></div></div>`;
+      const summaryStrip = `<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 12px"><div style="padding:10px 12px;border:1px solid #d9e4ef;border-radius:9px;background:#f8fbff"><span style="display:block;color:#718096;font-size:11px">当前退款率</span><b style="display:block;margin-top:4px;color:#173f73;font-size:18px">${currentRate == null ? '待补充' : percent(currentRate)}</b></div><div style="padding:10px 12px;border:1px solid #d9e4ef;border-radius:9px;background:#f8fbff"><span style="display:block;color:#718096;font-size:11px">客诉数量</span><b style="display:block;margin-top:4px;color:#173f73;font-size:18px">${count(refundComplaints.length)}</b></div><div style="padding:10px 12px;border:1px solid #d9e4ef;border-radius:9px;background:#f8fbff"><span style="display:block;color:#718096;font-size:11px">首要原因</span><b style="display:block;margin-top:4px;color:#173f73;font-size:14px">${escapeHtml(topReason)}</b></div><div style="padding:10px 12px;border:1px solid #d9e4ef;border-radius:9px;background:#f8fbff"><span style="display:block;color:#718096;font-size:11px">重点 SKU</span><b style="display:block;margin-top:4px;color:#173f73;font-size:14px">${escapeHtml(topSku)}</b></div></div>`;
+      return `<div class="refund-analysis-title"><div><h2>退款与客诉分析</h2><div class="note">退款金额、退款率与客诉标签联动展示，按三级品类筛选定位问题</div></div><div class="refund-analysis-method">口径：退款率 = 退款金额 ÷ KM销售额</div></div>${summaryStrip}<div class="refund-kpi-grid">${categoryCards}</div><div class="refund-category-tabs">${categoryOptions.map(name => `<button class="segmented-button${selectedName === name ? ' active' : ''}" data-refund-category="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('')}<button class="segmented-button${!selectedName ? ' active' : ''}" data-refund-category="">三级品类合计</button></div>${detail}<div class="refund-analysis-grid"><div class="card refund-trend-card"><div class="head"><div><h3>${title}</h3><div class="note">退款率，节点直接标注数值</div></div></div><div class="refund-trend-chart">${trendChart}</div></div><div class="card refund-insight-card"><h3>Insight → Trouble → Key Action</h3><div class="refund-insight-block"><b>Insight | ${escapeHtml(data.month || '当前月份')}</b><span>${insight}</span></div><div class="refund-trouble-block"><b>Trouble</b><span>${trouble}</span></div><div class="refund-action-block"><b>Key Action | P0 | 0–30天</b><span>${action}</span></div></div></div><div class="refund-table-grid"><div class="card refund-reason-full"><h3>退款原因 TOP10</h3><div class="tablewrap"><table class="table refund-table"><thead><tr><th>退款原因</th><th>本期数量</th><th>占比</th><th>同比变化</th></tr></thead><tbody>${reasonTable}</tbody></table></div></div></div>`;
     };
     let panel = document.getElementById('refundRateAnalysis');
     if (!panel) {
