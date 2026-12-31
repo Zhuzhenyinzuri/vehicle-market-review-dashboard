@@ -7,6 +7,11 @@
   const money = value => '$' + number(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
   const count = value => number(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
   const pct = value => `${(number(value) * 100).toFixed(1)}%`;
+  const VEHICLE_ORDER = ['polaris rzr', 'polaris ranger', 'polaris general', 'honda talon', 'honda pioneer', 'cfmoto uforce', 'cfmoto zforce'];
+  const vehicleOrder = model => {
+    const index = VEHICLE_ORDER.indexOf(text(model?.name).toLowerCase());
+    return index === -1 ? VEHICLE_ORDER.length : index;
+  };
   const monthOf = row => text(row?.data_month).slice(0, 7);
   const escapeHtml = value => text(value).replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
 
@@ -132,7 +137,7 @@
       fetchAll('budget_targets', 'select=vehicle_id,data_month,sales_budget,profit_target,target_level,sku')
     ]);
     const get = index => results[index].status === 'fulfilled' ? results[index].value : [];
-    const models = get(0);
+    const models = get(0).slice().sort((a, b) => vehicleOrder(a) - vehicleOrder(b));
     const market = get(1);
     const km = get(2);
     const budgets = get(3);
