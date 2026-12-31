@@ -303,10 +303,12 @@
     const km = rows.find(row => text(row.brand).toLowerCase() === 'kemimoto') || rows[0];
     const summary = document.getElementById('brandCompetitionSummary');
     if (summary && km) {
-      const momTotalSales = [...momGroups.values()].reduce((total, item) => total + item.sales, 0);
+      const periodLabel = state.brandPeriod === 'yoy' ? '同比' : '环比';
+      const compareGroups = state.brandPeriod === 'yoy' ? yoyGroups : momGroups;
+      const compareTotalSales = [...compareGroups.values()].reduce((total, item) => total + item.sales, 0);
       const brandShareTrend = row => {
-        const prior = momGroups.get(row.brand);
-        const priorShare = momTotalSales ? prior?.sales / momTotalSales : null;
+        const prior = compareGroups.get(row.brand);
+        const priorShare = compareTotalSales ? prior?.sales / compareTotalSales : null;
         if (priorShare == null) return '<span>—</span>';
         const delta = row.salesShare - priorShare;
         const roundedDelta = Math.round(Math.abs(delta * 100));
@@ -318,7 +320,8 @@
       const topFiveShareSummary = rows.slice(0, 5)
         .map(row => `${escapeHtml(row.brand)}（${Math.round(row.salesShare * 100)}%${brandShareTrend(row)}）`)
         .join(' > ');
-      summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} · 合计：</b>KEMIMOTO销售额排名第 <strong>${km.rank}</strong>，销售额市占 <strong>${percent(km.salesShare)}</strong>；销量排名第 <strong>${currentRank.get(km.brand)}</strong>，销量市占 <strong>${percent(km.unitsShare)}</strong>。销售额环比 <strong>${changeText(km.sales, (momGroups.get(km.brand) || {}).sales || 0)}</strong>，销量环比 <strong>${changeText(km.units, (momGroups.get(km.brand) || {}).units || 0)}</strong>。<div class="brand-share-summary-line"><b>市场头部各品牌销售额市占环比情况：</b>${topFiveShareSummary}</div>`;
+      const compareKm = compareGroups.get(km.brand) || {};
+      summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} · 合计：</b>KEMIMOTO销售额排名第 <strong>${km.rank}</strong>，销售额市占 <strong>${percent(km.salesShare)}</strong>；销量排名第 <strong>${currentRank.get(km.brand)}</strong>，销量市占 <strong>${percent(km.unitsShare)}</strong>。销售额${periodLabel} <strong>${changeText(km.sales, compareKm.sales || 0)}</strong>，销量${periodLabel} <strong>${changeText(km.units, compareKm.units || 0)}</strong>。<div class="brand-share-summary-line"><b>市场头部各品牌销售额市占${periodLabel}情况：</b>${topFiveShareSummary}</div>`;
     }
     const period = state.brandPeriod === 'yoy' ? '同比' : '环比';
     ['brandSalesShareChangeHeading', 'brandUnitsShareChangeHeading', 'brandSalesChangeHeading', 'brandUnitsChangeHeading'].forEach(id => { const heading = document.getElementById(id); if (heading) heading.textContent = heading.textContent.replace(/环比|同比/, period); });
