@@ -302,7 +302,23 @@
     body.innerHTML = rows.map(row => `<tr><td>${row.rank}</td><td><b>${escapeHtml(row.brand)}</b></td><td>${money(row.sales)}</td><td>${count(row.units)}</td><td>${percent(row.salesShare)}</td><td>${percent(row.unitsShare)}</td><td>${changeHtml(row.salesShare, row.shareSalesPrior, 'up', true)}</td><td>${changeHtml(row.unitsShare, row.shareUnitsPrior, 'up', true)}</td><td>${changeHtml(row.sales, row.changeSalesBase)}</td><td>${changeHtml(row.units, row.changeUnitsBase)}</td><td>${row.rankMom}</td><td>${row.rankYoy}</td></tr>`).join('');
     const km = rows.find(row => text(row.brand).toLowerCase() === 'kemimoto') || rows[0];
     const summary = document.getElementById('brandCompetitionSummary');
-    if (summary && km) summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} · 合计：</b>KEMIMOTO销售额排名第 <strong>${km.rank}</strong>，销售额市占 <strong>${percent(km.salesShare)}</strong>；销量排名第 <strong>${currentRank.get(km.brand)}</strong>，销量市占 <strong>${percent(km.unitsShare)}</strong>。销售额环比 <strong>${changeText(km.sales, (momGroups.get(km.brand) || {}).sales || 0)}</strong>，销量环比 <strong>${changeText(km.units, (momGroups.get(km.brand) || {}).units || 0)}</strong>。`;
+    if (summary && km) {
+      const momTotalSales = [...momGroups.values()].reduce((total, item) => total + item.sales, 0);
+      const brandShareTrend = row => {
+        const prior = momGroups.get(row.brand);
+        const priorShare = momTotalSales ? prior?.sales / momTotalSales : null;
+        if (priorShare == null) return '<span>—</span>';
+        const delta = row.salesShare - priorShare;
+        if (Math.abs(delta) < 0.0005) return '<span>不变</span>';
+        const arrow = delta > 0 ? '↑' : '↓';
+        const className = delta > 0 ? 'positive' : 'negative';
+        return `<span class="${className}">${arrow}${Math.abs(delta * 100).toFixed(0)}%</span>`;
+      };
+      const topFiveShareSummary = rows.slice(0, 5)
+        .map(row => `${escapeHtml(row.brand)}（${Math.round(row.salesShare * 100)}%${brandShareTrend(row)}）`)
+        .join(' > ');
+      summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} · 合计：</b>KEMIMOTO销售额排名第 <strong>${km.rank}</strong>，销售额市占 <strong>${percent(km.salesShare)}</strong>；销量排名第 <strong>${currentRank.get(km.brand)}</strong>，销量市占 <strong>${percent(km.unitsShare)}</strong>。销售额环比 <strong>${changeText(km.sales, (momGroups.get(km.brand) || {}).sales || 0)}</strong>，销量环比 <strong>${changeText(km.units, (momGroups.get(km.brand) || {}).units || 0)}</strong>。<div class="brand-share-summary-line"><b>市场头部各品牌销售额市占环比情况：</b>${topFiveShareSummary}</div>`;
+    }
     const period = state.brandPeriod === 'yoy' ? '同比' : '环比';
     ['brandSalesShareChangeHeading', 'brandUnitsShareChangeHeading', 'brandSalesChangeHeading', 'brandUnitsChangeHeading'].forEach(id => { const heading = document.getElementById(id); if (heading) heading.textContent = heading.textContent.replace(/环比|同比/, period); });
   }
