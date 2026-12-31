@@ -66,69 +66,92 @@
     return previous > 0 ? pct(current / previous - 1) : '—';
   }
 
+  let portfolioTrendMetric = 'sales';
+  let portfolioTrendData = null;
+
   function renderPortfolioTrend(marketRows, kmRows) {
     const shell = document.querySelector('#marketCompetition .chart-shell');
-    if (!shell) return;
+    const svg = shell?.querySelector('svg');
+    if (!shell || !svg) return;
+    portfolioTrendData = { marketRows, kmRows };
     const months = [...new Set([...marketRows, ...kmRows].map(monthOf).filter(Boolean))].sort().slice(-12);
-    if (months.length < 2) return;
-    const sumAt = (rows, month, field) => rows
-      .filter(row => monthOf(row) === month)
-      .reduce((total, row) => total + number(row[field]), 0);
-    const marketSeries = months.map(month => sumAt(marketRows, month, 'market_sales'));
-    const kmSeries = months.map(month => sumAt(kmRows, month, 'sales'));
-    const shareSeries = months.map((month, index) => marketSeries[index] ? kmSeries[index] / marketSeries[index] : 0);
-    const maxSales = Math.max(...marketSeries, ...kmSeries, 1);
-    const x = index => 58 + (672 * index / Math.max(months.length - 1, 1));
-    const y = value => 242 - (200 * value / maxSales);
-    const shareY = value => 242 - (200 * Math.min(Math.max(value, 0), 1));
-    const points = (series, yFn) => series.map((value, index) => `${x(index).toFixed(1)},${yFn(value).toFixed(1)}`).join(' ');
-    const labels = months.map((month, index) => `<text class="chart-label" x="${x(index).toFixed(1)}" y="263" text-anchor="middle">${month.slice(5)}</text>`).join('');
-    const grids = [60, 105, 150, 195].map(gridY => `<line class="chart-grid" x1="58" y1="${gridY}" x2="730" y2="${gridY}"/>`).join('');
-    const svg = shell.querySelector('svg');
-    svg.setAttribute('aria-label', `总览近${months.length}个月市场与KM趋势图`);
-    svg.innerHTML = `<line class="chart-axis" x1="58" y1="24" x2="58" y2="242"/><line class="chart-axis" x1="58" y1="242" x2="730" y2="242"/>${grids}${labels}<polyline points="${points(marketSeries, y)}" fill="none" stroke="#9fb8ee" stroke-width="2.5"/><polyline points="${points(kmSeries, y)}" fill="none" stroke="#3267d6" stroke-width="2.5"/><polyline points="${points(shareSeries, shareY)}" fill="none" stroke="#0b946d" stroke-width="2.5"/>`;
-    shell.querySelector('.chart-empty')?.remove();
-  }
-
-  function renderMarketTable(stats) {
-    const body = document.getElementById('overviewMarketRows');
-    if (!body) return;
-    body.innerHTML = stats.map(({ model, market: m, km: k }) => {
-      const salesShare = m.sales > 0 ? k.sales / m.sales : null;
-      const unitShare = m.units > 0 ? k.units / m.units : null;
-      const status = m.rows || k.rows ? '已接入' : '待补充';
-      return `<tr data-open="${model.id}" data-name="${escapeHtml(model.name).toLowerCase()}"><td><b>${escapeHtml(model.name)}</b></td><td>${m.rows ? money(m.sales) : '待补充'}</td><td>${m.rows ? count(m.units) : '待补充'}</td><td>${k.rows ? money(k.sales) : '待补充'}</td><td>${k.rows ? count(k.units) : '待补充'}</td><td>${salesShare == null ? '待补充' : pct(salesShare)}</td><td>${unitShare == null ? '待补充' : pct(unitShare)}</td><td>${k.units ? money(k.sales / k.units) : '待补充'}</td><td><span class="status">${status}</span></td></tr>`;
+    const empty = shell.querySelector('.chart-empty');
+    if (months.length < 2) {
+      if (empty) empty.innerHTML = `<b>趋势数据不足</b><br>当前接入 ${months.length || 0} 个月数据，至少需要 2 个月数据后才能绘制对比图。`;
+      return;
+    }
+    const metric = portfolioTrendMetric;
+    const metricValue = (rows, month, source) => {
+      const current = rows.filter(row => monthOf(row) === month);
+      const salesField = source === 'market' ? 'market_sales' : 'sales';
+      const unitsField = source === 'market' ? 'market_units' : 'units';
+      if (metric === 'units') return current.reduce((total, row) => total + number(row[unitsField]), 0);
+      const sales = current.reduce((total, row) => total + number(row[salesField]), 0);
+      if (metric === 'asp') {
+        const units = current.reduce((total, row) => total + number(row[unitsField]), 0);
+        return units ? sales / units : 0;
+      }
+      return sales;
+    };
+    const marketSeries = months.map(month => metricValue(marketRows, month, 'market'));
+    const kmSeries = months.map(month => metricValue(kmRows, month, 'km'));
+    const formatValue = value => {
+      if (metric === 'units') return Math.round(value).toLocaleString('en-US');
+      if (metric === 'asp') return '$' + value.toLocaleString('en-US', { maximumFractionDigits: 1 });
+      if (value >= 1000000) return '$' + (value / 1000000).toFixed(2) + 'M';
+      if (value >= 1000) return '$' + Math.round(value / 1000) + 'K';
+      return '$' + Math.round(value).toLocaleString('en-US');
+    };
+    const metricLabel = metric === 'units' ? '销量' : metric === 'asp' ? '平均价格' : '销售额';
+    const title = document.getElementById('portfolioTrendTitle');
+    const note = document.getElementById('portfolioTrendNote');
+    if (title) title.textContent = `市场与KEMIMOTO${metricLabel}趋势`;
+    if (note) note.textContent = '按月份比较市场与 KEMIMOTO，节点直接标注数值';
+    const width = 760;
+    const height = 285;
+    const left = 48;
+    const right = 12;
+    const top = 18;
+    const bottom = 45;
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const baseline = top + plotHeight;
+    const allValues = marketSeries.concat(kmSeries);
+    const rawMin = Math.min(...allValues);
+    const rawMax = Math.max(...allValues);
+    const span = Math.max(rawMax - rawMin, 1);
+    const scaleMin = Math.max(0, rawMin - span * 0.08);
+    const scaleMax = rawMax + span * 0.08;
+    const yFor = value => top + (1 - (value - scaleMin) / (scaleMax - scaleMin)) * plotHeight;
+    const grid = [0, 0.25, 0.5, 0.75, 1].map(ratio => {
+      const y = baseline - ratio * plotHeight;
+      const value = scaleMin + (scaleMax - scaleMin) * ratio;
+      return `<line class="chart-grid" x1="${left}" y1="${y.toFixed(1)}" x2="${(width - right).toFixed(1)}" y2="${y.toFixed(1)}"/><text class="chart-label" x="${left - 7}" y="${(y + 4).toFixed(1)}" text-anchor="end">${formatValue(value)}</text>`;
     }).join('');
-  }
-
-  function renderQualityTable(stats, allKm, budgets, month, previousMonth) {
-    const body = document.getElementById('overviewQualityRows');
-    if (!body) return;
-    const year = month.slice(0, 4);
-    body.innerHTML = stats.map(({ model, km: current }) => {
-      const previous = allKm.filter(row => row.vehicle_id === model.id && monthOf(row) === previousMonth);
-      const previousSales = sumRows(previous, 'sales');
-      const previousProfit = sumRows(previous, 'profit');
-      const previousAd = sumRows(previous, 'ad_spend');
-      const previousRefund = sumRows(previous, 'refund_amount');
-      const monthBudget = budgetTotals(budgets, model.id, month, false);
-      const ytdBudget = budgetTotals(budgets, model.id, month, true);
-      const ytdKm = allKm.filter(row => row.vehicle_id === model.id && monthOf(row).startsWith(year) && monthOf(row) <= month);
-      const currentProfitRate = current.sales ? current.profit / current.sales : null;
-      const previousProfitRate = previousSales ? previousProfit / previousSales : 0;
-      const currentAdRate = current.sales ? current.adSpend / current.sales : null;
-      const previousAdRate = previousSales ? previousAd / previousSales : 0;
-      const currentRefundRate = current.sales ? current.refundAmount / current.sales : null;
-      const previousRefundRate = previousSales ? previousRefund / previousSales : 0;
-      const salesCompletion = monthBudget.sales ? pct(current.sales / monthBudget.sales) : '待补充';
-      const salesYtdCompletion = ytdBudget.sales ? pct(sumRows(ytdKm, 'sales') / ytdBudget.sales) : '待补充';
-      const profitCompletion = monthBudget.profit ? pct(current.profit / monthBudget.profit) : '待补充';
-      const profitYtdCompletion = ytdBudget.profit ? pct(sumRows(ytdKm, 'profit') / ytdBudget.profit) : '待补充';
-      const judgment = current.rows ? (currentProfitRate != null && currentProfitRate < 0 ? '利润为负' : '已接入') : '待补充';
-      return `<tr data-open="${model.id}" data-name="${escapeHtml(model.name).toLowerCase()}"><td><b>${escapeHtml(model.name)}</b></td><td>${salesCompletion}</td><td>${salesYtdCompletion}</td><td>${profitCompletion}</td><td>${profitYtdCompletion}</td><td>${currentProfitRate == null ? '待补充' : pct(currentProfitRate)}</td><td>${currentProfitRate == null ? '—' : rateChange(currentProfitRate, previousProfitRate)}</td><td>${currentAdRate == null ? '待补充' : pct(currentAdRate)}</td><td>${currentAdRate == null ? '—' : rateChange(currentAdRate, previousAdRate)}</td><td>${currentRefundRate == null ? '待补充' : pct(currentRefundRate)}</td><td>${currentRefundRate == null ? '—' : rateChange(currentRefundRate, previousRefundRate)}</td><td><span class="status">${judgment}</span></td></tr>`;
+    const xFor = index => left + index * plotWidth / Math.max(months.length - 1, 1);
+    const points = series => series.map((value, index) => `${xFor(index).toFixed(1)},${yFor(value).toFixed(1)}`).join(' ');
+    const labelY = value => Math.max(top + 11, Math.min(baseline - 5, yFor(value) - 8));
+    const labelsAndPoints = months.map((month, index) => {
+      const x = xFor(index);
+      const marketY = yFor(marketSeries[index]);
+      const kmY = yFor(kmSeries[index]);
+      const monthLabel = index % 2 === 0 || index === months.length - 1
+        ? `<text class="chart-label" x="${x.toFixed(1)}" y="${height - 18}" text-anchor="middle">${month.slice(2)}</text>`
+        : '';
+      return `${monthLabel}<circle cx="${x.toFixed(1)}" cy="${marketY.toFixed(1)}" r="3.4" fill="#3267d6"/><circle cx="${x.toFixed(1)}" cy="${kmY.toFixed(1)}" r="3.4" fill="#e38a00"/><text class="chart-value" x="${(x - 1).toFixed(1)}" y="${labelY(marketSeries[index]).toFixed(1)}" text-anchor="middle" fill="#3267d6">${formatValue(marketSeries[index])}</text><text class="chart-value" x="${(x + 1).toFixed(1)}" y="${labelY(kmSeries[index]).toFixed(1)}" text-anchor="middle" fill="#e38a00">${formatValue(kmSeries[index])}</text>`;
     }).join('');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('aria-label', `市场与KEMIMOTO${metricLabel}趋势图，已接入${months.length}个月数据`);
+    svg.innerHTML = `<line class="chart-axis" x1="${left}" y1="${top}" x2="${left}" y2="${baseline}"/><line class="chart-axis" x1="${left}" y1="${baseline}" x2="${width - right}" y2="${baseline}"/>${grid}<polyline points="${points(marketSeries)}" fill="none" stroke="#3267d6" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><polyline points="${points(kmSeries)}" fill="none" stroke="#e38a00" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${labelsAndPoints}`;
+    if (empty) empty.remove();
   }
-
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-portfolio-trend-metric]');
+    if (!button) return;
+    portfolioTrendMetric = button.dataset.portfolioTrendMetric || 'sales';
+    document.querySelectorAll('[data-portfolio-trend-metric]').forEach(item => item.classList.toggle('active', item === button));
+    if (portfolioTrendData) renderPortfolioTrend(portfolioTrendData.marketRows, portfolioTrendData.kmRows);
+  });
   async function load() {
     const results = await Promise.allSettled([
       fetchAll('vehicle_models', 'select=id,name,brand&is_active=eq.true&order=name'),
