@@ -1023,10 +1023,58 @@
     [count(keywordCount), count(searchVolume), count(growthCount), count(opportunityRows.filter(row => !text(row.opportunity_level)).length)]
       .forEach((value, index) => { if (keywordGrid[index]) keywordGrid[index].textContent = value; });
 
+    const opportunityByKeyword = new Map(opportunityRows.map(row => [text(row.keyword).toLowerCase(), row]));
+    const priorAbaRows = rowsAtMonth(data.aba, compareMonthValue);
+    const priorAbaByKeyword = new Map(dedupeByKeyword(priorAbaRows).map(row => [text(row.keyword).toLowerCase(), row]));
+    const rowRank = row => number(row?.search_frequency_rank) || null;
+    const kmSlotCount = row => [1, 2, 3].filter(index => /kemimoto/i.test(`${text(row?.[`brand_${index}`])} ${text(row?.[`title_${index}`])}`)).length;
+    const rankDelta = row => {
+      const current = rowRank(row);
+      const prior = rowRank(priorAbaByKeyword.get(text(row?.keyword).toLowerCase()));
+      return current && prior ? prior - current : null;
+    };
+    const rankChangeHtml = row => {
+      const delta = rankDelta(row);
+      if (delta == null) return '<span class="placeholder">待补充</span>';
+      if (delta === 0) return '<span>持平</span>';
+      return `<span class="${delta > 0 ? 'positive' : 'negative'}">${delta > 0 ? '↑ 提升' : '↓ 下降'} ${compactRank(Math.abs(delta))}</span>`;
+    };
+    const slotChangeHtml = row => {
+      const prior = priorAbaByKeyword.get(text(row?.keyword).toLowerCase());
+      if (!prior) return '<span class="placeholder">待补充</span>';
+      const delta = kmSlotCount(row) - kmSlotCount(prior);
+      if (!delta) return '<span>持平</span>';
+      return `<span class="${delta > 0 ? 'positive' : 'negative'}">${delta > 0 ? '↑ 增加' : '↓ 减少'} ${Math.abs(delta)}个</span>`;
+    };
+    const formatRankTrend = row => (abaHistory.get(text(row?.keyword).toLowerCase()) || []).length < 2 ? '<span class="placeholder">单月快照</span>' : renderRankTrend(row.keyword);
+    const volumeOf = row => number(row?.search_volume) || number(opportunityByKeyword.get(text(row?.keyword).toLowerCase())?.search_volume) || 0;
+    const abaSummary = document.getElementById('abaSummary');
+    if (abaSummary) {
+      const coverageCount = aba.filter(row => kmSlotCount(row) > 0).length;
+      const noCoverageCount = aba.filter(row => kmSlotCount(row) === 0).length;
+      const topRankRows = aba.slice(0, 3).map(row => `${escapeHtml(text(row.keyword))}（排名${compactRank(rowRank(row))}，KM${kmSlotCount(row)}个Top3坑位）`);
+      const worseningCount = aba.filter(row => rankDelta(row) != null && rankDelta(row) < 0).length;
+      const improvingCount = aba.filter(row => rankDelta(row) != null && rankDelta(row) > 0).length;
+      const partRows = aba.filter(row => /door|windshield|mirror|belt|roof|light|rack|storage|seat|bumper|cover|accessor|挡|门|镜|皮带|车顶|灯|架|箱|座|配件/i.test(text(row.keyword)));
+      const seasonalRow = [...(partRows.length ? partRows : aba)].sort((a, b) => {
+        const volumeDelta = volumeOf(b) - volumeOf(a);
+        return volumeDelta || (rowRank(a) || Number.MAX_SAFE_INTEGER) - (rowRank(b) || Number.MAX_SAFE_INTEGER);
+      })[0];
+      const seasonalText = seasonalRow
+        ? `${escapeHtml(text(seasonalRow.keyword))} 当前搜索排名 ${compactRank(rowRank(seasonalRow))}${rankDelta(seasonalRow) == null ? '，' + escapeHtml(periodLabel) + '趋势待补充' : `，${rankDelta(seasonalRow) > 0 ? '排名上升' : rankDelta(seasonalRow) < 0 ? '排名下降' : '排名持平'}`}`
+        : '暂无重点车型配件词';
+      const trendText = worseningCount || improvingCount
+        ? `车型配件词中有 ${count(worseningCount)} 个排名下降、${count(improvingCount)} 个排名提升，优先关注下降词。`
+        : `当前 ABA 仅接入 ${escapeHtml(data.month || '当前月份')} 单月快照，车型配件词的搜索排名${periodLabel}趋势待补充。`;
+      const slotText = noCoverageCount
+        ? `KM 在 ${count(noCoverageCount)} 个搜索词未进入 Top3，需围绕高搜索量词补充商品卡位、标题关键词和广告承接。`
+        : 'KM 已覆盖当前 ABA 搜索词 Top3，继续守住核心词并监控排名变化。';
+      abaSummary.innerHTML = `<div class="aba-summary-grid"><div class="small"><b>搜索词总数</b><strong>${count(aba.length)}</strong></div><div class="small"><b>KM覆盖搜索词</b><strong>${count(coverageCount)}</strong></div><div class="small"><b>KM Top1站位</b><strong>${count(aba.filter(row => /kemimoto/i.test(`${text(row.brand_1)} ${text(row.title_1)}`)).length)}</strong></div><div class="small"><b>未进入Top3</b><strong>${count(noCoverageCount)}</strong></div></div><div class="aba-summary-text"><b>搜索排名趋势：</b>${trendText}</div><div class="aba-summary-text"><b>重点车型配件词：</b>${seasonalText}</div><div class="aba-summary-text"><b>KM卡位建议：</b>${slotText}${worseningCount ? ' 排名下降词优先复核标题、关键词和广告承接。' : ''}</div><div class="aba-summary-text"><b>Top关键词：</b>${topRankRows.length ? topRankRows.join(' ＞ ') : '待补充'}</div>`;
+    }
     const tables = document.querySelectorAll('#tab-search table.table');
     const top3Body = tables[0]?.tBodies[0];
     if (top3Body) {
-      const top3Rows = (aba.length ? aba : opportunityRows).slice(0, 40);
+      const top3Rows = aba.slice(0, 40);
       top3Body.innerHTML = top3Rows.length ? top3Rows.map(row => {
         const keyword = text(row.keyword);
         const productSource = abaByKeyword.get(keyword.toLowerCase()) || row;
@@ -1037,7 +1085,7 @@
           conversion: productSource[`conversion_share_${index}`],
           brand: text(productSource[`brand_${index}`])
         }));
-        const kmSlots = products.filter(product => /kemimoto/i.test(`${product.brand} ${product.title}`)).length;
+        const kmSlots = kmSlotCount(row);
         const productCell = product => {
           if (!product.asin && !product.title) return '<span class="placeholder">待补充</span>';
           const isKm = /kemimoto/i.test(`${product.brand} ${product.title}`);
@@ -1045,18 +1093,23 @@
         };
         const totalClick = products.reduce((sumValue, product) => sumValue + (Math.abs(number(product.click)) <= 1 ? number(product.click) * 100 : number(product.click)), 0);
         const totalConversion = products.reduce((sumValue, product) => sumValue + (Math.abs(number(product.conversion)) <= 1 ? number(product.conversion) * 100 : number(product.conversion)), 0);
-        const rank = number(productSource.search_frequency_rank) || number(row.search_frequency_rank) || number(row.search_volume);
-        return `<tr><td><b>${escapeHtml(keyword)}</b><br><span class="note">KM占Top3 ${kmSlots}个坑位</span></td><td>${rank ? compactRank(rank) : '—'}</td><td>${renderRankTrend(keyword)}</td><td>${renderRankChange(keyword)}</td><td>${totalClick ? totalClick.toFixed(1) + '%' : '—'}</td><td>${totalConversion ? totalConversion.toFixed(1) + '%' : '—'}</td><td>${productCell(products[0])}</td><td>${productCell(products[1])}</td><td>${productCell(products[2])}</td></tr>`;
-      }).join('') : '<tr><td colspan="9" class="placeholder">当前月份未上传 ABA 搜索结果与 Top3 商品位数据</td></tr>';
+        const rank = rowRank(row);
+        return `<tr><td><b>${escapeHtml(keyword)}</b><br><span class="note">KM占Top3 ${kmSlots}个坑位</span></td><td>${rank ? compactRank(rank) : '—'}</td><td>${formatRankTrend(row)}</td><td>${rankChangeHtml(row)}</td><td>${kmSlots}个<br>${slotChangeHtml(row)}</td><td>${totalClick ? totalClick.toFixed(1) + '%' : '—'}</td><td>${totalConversion ? totalConversion.toFixed(1) + '%' : '—'}</td><td>${productCell(products[0])}</td><td>${productCell(products[1])}</td><td>${productCell(products[2])}</td></tr>`;
+      }).join('') : '<tr><td colspan="10" class="placeholder">当前月份未上传 ABA 搜索结果与 Top3 商品位数据</td></tr>';
     }
 
     const keywordBody = tables[1]?.tBodies[0];
     if (keywordBody) {
-      keywordBody.innerHTML = opportunityRows.length ? opportunityRows.slice(0, 40).map(row => {
-        const volume = number(row.search_volume);
-        const trend = row.search_volume_growth == null ? (row.trend_90d || row.trend_180d || '—') : `<span class="${changeClass(number(row.search_volume_growth))}">${percent(row.search_volume_growth)}</span>`;
-        return `<tr><td>${escapeHtml(row.keyword)}</td><td>${count(volume)}</td><td>${trend}</td><td>—</td><td>—</td><td>${row.click_share == null ? '—' : formatShare(row.click_share)}</td><td>${row.conversion_share == null ? '—' : formatShare(row.conversion_share)}</td><td>待映射</td><td><span class="status">${escapeHtml(row.opportunity_level || (number(row.search_volume_growth) > 0 ? '增长机会' : '待判断'))}</span></td></tr>`;
-      }).join('') : '<tr><td colspan="9" class="placeholder">当前月份未上传商机探测数据</td></tr>';
+      keywordBody.innerHTML = aba.length ? aba.slice(0, 60).map(row => {
+        const products = [1, 2, 3].map(index => ({ click: row[`click_share_${index}`], conversion: row[`conversion_share_${index}`] }));
+        const totalClick = products.reduce((total, item) => total + (Math.abs(number(item.click)) <= 1 ? number(item.click) * 100 : number(item.click)), 0);
+        const totalConversion = products.reduce((total, item) => total + (Math.abs(number(item.conversion)) <= 1 ? number(item.conversion) * 100 : number(item.conversion)), 0);
+        const slots = kmSlotCount(row);
+        const worsening = rankDelta(row) != null && rankDelta(row) < 0;
+        const judgment = slots === 0 ? '未进入Top3，优先卡位' : (worsening ? '排名下降，需复核' : '已占位，持续守位');
+        const judgmentClass = slots === 0 || worsening ? 'negative' : 'positive';
+        return `<tr><td>${escapeHtml(row.keyword)}</td><td>${count(volumeOf(row))}</td><td>${rowRank(row) ? compactRank(rowRank(row)) : '—'}</td><td>${rankChangeHtml(row)}</td><td>${slots}个<br>${slotChangeHtml(row)}</td><td>${totalClick ? totalClick.toFixed(1) + '%' : '—'}</td><td>${totalConversion ? totalConversion.toFixed(1) + '%' : '—'}</td><td><span class="${judgmentClass}">${judgment}</span></td></tr>`;
+      }).join('') : '<tr><td colspan="8" class="placeholder">当前月份未上传 ABA 搜索结果</td></tr>';
     }
   }
 
