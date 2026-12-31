@@ -145,6 +145,46 @@
     svg.innerHTML = `<line class="chart-axis" x1="${left}" y1="${top}" x2="${left}" y2="${baseline}"/><line class="chart-axis" x1="${left}" y1="${baseline}" x2="${width - right}" y2="${baseline}"/>${grid}<polyline points="${points(marketSeries)}" fill="none" stroke="#3267d6" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><polyline points="${points(kmSeries)}" fill="none" stroke="#e38a00" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${labelsAndPoints}`;
     if (empty) empty.remove();
   }
+
+  function renderMarketTable(stats) {
+    const body = document.getElementById('overviewMarketRows');
+    if (!body) return;
+    body.innerHTML = stats.map(({ model, market: m, km: k }) => {
+      const salesShare = m.sales > 0 ? k.sales / m.sales : null;
+      const unitShare = m.units > 0 ? k.units / m.units : null;
+      const status = m.rows || k.rows ? '已接入' : '待补充';
+      return `<tr data-open="${model.id}" data-name="${escapeHtml(model.name).toLowerCase()}"><td><b>${escapeHtml(model.name)}</b></td><td>${m.rows ? money(m.sales) : '待补充'}</td><td>${m.rows ? count(m.units) : '待补充'}</td><td>${k.rows ? money(k.sales) : '待补充'}</td><td>${k.rows ? count(k.units) : '待补充'}</td><td>${salesShare == null ? '待补充' : pct(salesShare)}</td><td>${unitShare == null ? '待补充' : pct(unitShare)}</td><td>${k.units ? money(k.sales / k.units) : '待补充'}</td><td><span class="status">${status}</span></td></tr>`;
+    }).join('');
+  }
+
+  function renderQualityTable(stats, allKm, budgets, month, previousMonth) {
+    const body = document.getElementById('overviewQualityRows');
+    if (!body) return;
+    const year = month.slice(0, 4);
+    body.innerHTML = stats.map(({ model, km: current }) => {
+      const previous = allKm.filter(row => row.vehicle_id === model.id && monthOf(row) === previousMonth);
+      const previousSales = sumRows(previous, 'sales');
+      const previousProfit = sumRows(previous, 'profit');
+      const previousAd = sumRows(previous, 'ad_spend');
+      const previousRefund = sumRows(previous, 'refund_amount');
+      const monthBudget = budgetTotals(budgets, model.id, month, false);
+      const ytdBudget = budgetTotals(budgets, model.id, month, true);
+      const ytdKm = allKm.filter(row => row.vehicle_id === model.id && monthOf(row).startsWith(year) && monthOf(row) <= month);
+      const currentProfitRate = current.sales ? current.profit / current.sales : null;
+      const previousProfitRate = previousSales ? previousProfit / previousSales : 0;
+      const currentAdRate = current.sales ? current.adSpend / current.sales : null;
+      const previousAdRate = previousSales ? previousAd / previousSales : 0;
+      const currentRefundRate = current.sales ? current.refundAmount / current.sales : null;
+      const previousRefundRate = previousSales ? previousRefund / previousSales : 0;
+      const salesCompletion = monthBudget.sales ? pct(current.sales / monthBudget.sales) : '待补充';
+      const salesYtdCompletion = ytdBudget.sales ? pct(sumRows(ytdKm, 'sales') / ytdBudget.sales) : '待补充';
+      const profitCompletion = monthBudget.profit ? pct(current.profit / monthBudget.profit) : '待补充';
+      const profitYtdCompletion = ytdBudget.profit ? pct(sumRows(ytdKm, 'profit') / ytdBudget.profit) : '待补充';
+      const judgment = current.rows ? (currentProfitRate != null && currentProfitRate < 0 ? '利润为负' : '已接入') : '待补充';
+      return `<tr data-open="${model.id}" data-name="${escapeHtml(model.name).toLowerCase()}"><td><b>${escapeHtml(model.name)}</b></td><td>${salesCompletion}</td><td>${salesYtdCompletion}</td><td>${profitCompletion}</td><td>${profitYtdCompletion}</td><td>${currentProfitRate == null ? '待补充' : pct(currentProfitRate)}</td><td>${currentProfitRate == null ? '—' : rateChange(currentProfitRate, previousProfitRate)}</td><td>${currentAdRate == null ? '待补充' : pct(currentAdRate)}</td><td>${currentAdRate == null ? '—' : rateChange(currentAdRate, previousAdRate)}</td><td>${currentRefundRate == null ? '待补充' : pct(currentRefundRate)}</td><td>${currentRefundRate == null ? '—' : rateChange(currentRefundRate, previousRefundRate)}</td><td><span class="status">${judgment}</span></td></tr>`;
+    }).join('');
+  }
+
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-portfolio-trend-metric]');
     if (!button) return;
