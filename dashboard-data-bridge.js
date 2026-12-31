@@ -363,6 +363,98 @@
     };
   }
 
+  function isAnnualBudgetRow(row) {
+    const level = text(row?.target_level).toLowerCase();
+    const type = text(row?.record_type).toLowerCase();
+    return level === 'annual' || level === 'year' || /annual|year|年度|全年/.test(type + level);
+  }
+
+  function latestRow(current, candidate) {
+    if (!current) return candidate;
+    const currentVersion = number(current.version_no);
+    const candidateVersion = number(candidate.version_no);
+    if (candidateVersion !== currentVersion) return candidateVersion > currentVersion ? candidate : current;
+    const currentTime = Date.parse(current.created_at || '') || 0;
+    const candidateTime = Date.parse(candidate.created_at || '') || 0;
+    return candidateTime >= currentTime ? candidate : current;
+  }
+
+  function dedupeBudgetRows(rows) {
+    const grouped = new Map();
+    rows.forEach(row => {
+      const level = text(row.target_level).toLowerCase() || 'vehicle';
+      const sku = text(row.sku).toLowerCase();
+      const key = isAnnualBudgetRow(row)
+        ? `annual|${level}|${sku}`
+        : `${level}|${sku || 'vehicle'}`;
+      grouped.set(key, latestRow(grouped.get(key), row));
+    });
+    return [...grouped.values()];
+  }
+
+  function budgetTargetForMonth(rows, month) {
+    const current = dedupeBudgetRows(rowsAtMonth(rows, month));
+    if (!current.length) return null;
+    const annual = current.filter(isAnnualBudgetRow);
+    if (annual.length) {
+      return {
+        sales: sum(annual, 'sales_budget'),
+        profit: sum(annual, 'profit_target'),
+        rows: annual,
+        annual: true
+      };
+    }
+    const total = current.find(row => text(row.sku) === '合计');
+    if (total) {
+      return {
+        sales: number(total.sales_budget),
+        profit: number(total.profit_target),
+        rows: [total],
+        annual: false
+      };
+    }
+    const skuRows = current.filter(row => text(row.target_level).toLowerCase() === 'sku' && text(row.sku));
+    if (skuRows.length) {
+      return {
+        sales: sum(skuRows, 'sales_budget'),
+        profit: sum(skuRows, 'profit_target'),
+        rows: skuRows,
+        annual: false
+      };
+    }
+    const vehicleRows = current.filter(row => text(row.target_level).toLowerCase() === 'vehicle');
+    if (vehicleRows.length === 1) {
+      return {
+        sales: number(vehicleRows[0].sales_budget),
+        profit: number(vehicleRows[0].profit_target),
+        rows: vehicleRows,
+        annual: false
+      };
+    }
+    return null;
+  }
+
+  function monthsThrough(month) {
+    if (!month) return [];
+    const [year, rawMonth] = month.split('-').map(Number);
+    return Array.from({ length: rawMonth }, (_, index) => `${year}-${String(index + 1).padStart(2, '0')}`);
+  }
+
+  function cumulativeBudgetProgress(data, month, field, targetField) {
+    const months = monthsThrough(month);
+    if (!months.length) return null;
+    const monthlyTargets = months.map(item => budgetTargetForMonth(data.budget, item));
+    const annualTarget = monthlyTargets.find(item => item?.annual);
+    if (annualTarget) {
+      const actual = months.reduce((total, item) => total + number(aggregateKm(data.km, item)[field]), 0);
+      return annualTarget[targetField] ? actual / annualTarget[targetField] : null;
+    }
+    if (monthlyTargets.some(item => !item)) return null;
+    const target = monthlyTargets.reduce((total, item) => total + number(item[targetField]), 0);
+    const actual = months.reduce((total, item) => total + number(aggregateKm(data.km, item)[field]), 0);
+    return target ? actual / target : null;
+  }
+
   function renderOverview(data) {
     const market = aggregateMarket(data.market, data.month);
     const km = aggregateKm(data.km, data.month);
@@ -575,13 +667,15 @@
     const body = section?.querySelector('tbody');
     const budgetRows = rowsAtMonth(data.budget, data.month);
     const km = aggregateKm(data.km, data.month);
-    if (!body || !budgetRows.length) {
+    const target = budgetTargetForMonth(data.budget, data.month);
+    if (!body || !budgetRows.length || !target) {
       if (body) body.innerHTML = '<tr><td colspan="11" class="placeholder">当前月份未上传预算数据</td></tr>';
       return;
     }
-    const total = budgetRows.find(row => text(row.sku) === '合计') || budgetRows.find(row => text(row.target_level) === 'vehicle') || budgetRows[0];
-    const salesBudget = number(total.sales_budget);
-    const profitTarget = number(total.profit_target);
+    const salesBudget = number(target.sales);
+    const profitTarget = number(target.profit);
+    const cumulativeSalesProgress = cumulativeBudgetProgress(data, data.month, 'sales', 'sales');
+    const cumulativeProfitProgress = cumulativeBudgetProgress(data, data.month, 'profit', 'profit');
     const priorKm = aggregateKm(data.km, previousMonth(data.month));
     const profitRate = km.sales ? km.profit / km.sales : null;
     const priorProfitRate = priorKm.sales ? priorKm.profit / priorKm.sales : null;
@@ -592,9 +686,9 @@
     const thresholdCell = (value, target) => value == null ? '<span>待补充</span>' : `<span class="${value >= target ? 'positive' : 'negative'}">${percent(value)}</span>`;
     const values = [
       thresholdCell(salesBudget ? km.sales / salesBudget : null, 1),
-      thresholdCell(salesBudget ? km.sales / salesBudget : null, 1),
+      thresholdCell(cumulativeSalesProgress, 1),
       thresholdCell(profitTarget ? km.profit / profitTarget : null, 1),
-      thresholdCell(profitTarget ? km.profit / profitTarget : null, 1),
+      thresholdCell(cumulativeProfitProgress, 1),
       profitRate == null ? '<span>待补充</span>' : `<span>${percent(profitRate)}</span>`,
       changeHtml(profitRate, priorProfitRate, 'up'),
       adRate == null ? '<span>待补充</span>' : `<span>${percent(adRate)}</span>`,
@@ -603,7 +697,8 @@
       changeHtml(refundRate, priorRefundRate, 'down')
     ];
     const row = body.querySelector('tr') || body.insertRow();
-    row.innerHTML = values.map(value => `<td>${value}</td>`).join('') + '<td><span class="status positive">已接入</span></td>';
+    const cumulativeReady = cumulativeSalesProgress != null && cumulativeProfitProgress != null;
+    row.innerHTML = values.map(value => `<td>${value}</td>`).join('') + `<td><span class="status ${cumulativeReady ? 'positive' : 'watch'}">${cumulativeReady ? '已接入' : '累计预算待补充'}</span></td>`;
   }
 
   function renderCategories(data) {
