@@ -1222,8 +1222,8 @@
     document.querySelectorAll('[data-fbt-label]').forEach(element => {
       const labels = {
         'purchase-rate': `${vehicleName} FBT关联购买率`,
+        'coverage-rate': `${vehicleName} FBT关联覆盖率`,
         'purchase-count': `${vehicleName} 关联购买订单`,
-        sales: `${vehicleName} FBT关联销售额`,
         'coverage-count': `${vehicleName} FBT覆盖ASIN数`
       };
       element.textContent = labels[element.dataset.fbtLabel] || element.textContent;
@@ -1246,8 +1246,8 @@
     const matchedSkuLines = parseNoteNumber(purchase?.notes, /SKU\s*匹配\s*(\d+)\s*行/);
     const values = [
       purchase?.purchase_rate == null ? '待补充' : percent(purchase.purchase_rate),
+      coverage?.purchase_rate == null ? '待补充' : percent(coverage.purchase_rate),
       count(purchase?.purchase_count || 0),
-      '未提供',
       count(coverage?.related_item_count || 0)
     ];
     document.querySelectorAll('#tab-association .kpi .value').forEach((element, index) => {
