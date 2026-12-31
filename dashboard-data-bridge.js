@@ -558,15 +558,17 @@
     const submodelSelect = document.getElementById('detailSubmodelSelect');
     const categorySelect = document.getElementById('detailCategorySelect');
     if (submodelSelect) {
-      const selected = submodels.includes(state.detailSubmodel) ? state.detailSubmodel : '';
+      const submodelOptions = [...new Set([...submodels, state.detailSubmodel].filter(Boolean))];
+      const selected = submodelOptions.includes(state.detailSubmodel) ? state.detailSubmodel : '';
       state.detailSubmodel = selected;
-      submodelSelect.innerHTML = '<option value="">全部</option>' + submodels.map(item => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('');
+      submodelSelect.innerHTML = '<option value="">全部</option>' + submodelOptions.map(item => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('');
       submodelSelect.value = selected;
     }
     if (categorySelect) {
-      const selected = categories.includes(state.detailCategory) ? state.detailCategory : '';
+      const categoryOptions = [...new Set([...categories, state.detailCategory].filter(Boolean))];
+      const selected = categoryOptions.includes(state.detailCategory) ? state.detailCategory : '';
       state.detailCategory = selected;
-      categorySelect.innerHTML = '<option value="">全部</option>' + categories.map(item => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('');
+      categorySelect.innerHTML = '<option value="">全部</option>' + categoryOptions.map(item => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('');
       categorySelect.value = selected;
     }
   }
