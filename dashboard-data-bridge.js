@@ -1507,7 +1507,7 @@
       }
       state.vehicleId = vehicle.id;
       const pendingFocus = window.__vehicleFocus;
-      if (pendingFocus?.vehicleId === vehicle.id) {
+      if (pendingFocus && (pendingFocus.vehicleId === vehicle.id || text(pendingFocus.vehicleName).toLowerCase() === text(vehicle.name).toLowerCase())) {
         state.detailSubmodel = text(pendingFocus.submodel);
         state.detailCategory = text(pendingFocus.category);
         window.__vehicleFocus = null;

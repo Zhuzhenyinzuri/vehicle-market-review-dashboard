@@ -12,6 +12,12 @@
     const index = VEHICLE_ORDER.indexOf(text(model?.name).toLowerCase());
     return index === -1 ? VEHICLE_ORDER.length : index;
   };
+  const routeIdFor = model => {
+    const route = Array.isArray(window.vehicles)
+      ? window.vehicles.find(item => text(item.name).toLowerCase() === text(model?.name).toLowerCase())
+      : null;
+    return route?.id || model?.id;
+  };
   const monthOf = row => text(row?.data_month).slice(0, 7);
   const escapeHtml = value => text(value).replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
 
@@ -165,7 +171,7 @@
       const salesShare = m.sales > 0 ? k.sales / m.sales : null;
       const unitShare = m.units > 0 ? k.units / m.units : null;
       const status = m.rows || k.rows ? '已接入' : '待补充';
-      return `<tr data-open="${model.id}" data-name="${escapeHtml(model.name).toLowerCase()}"><td><b>${escapeHtml(model.name)}</b></td><td>${m.rows ? money(m.sales) : '待补充'}</td><td>${m.rows ? count(m.units) : '待补充'}</td><td>${k.rows ? money(k.sales) : '待补充'}</td><td>${k.rows ? count(k.units) : '待补充'}</td><td>${salesShare == null ? '待补充' : pct(salesShare)}</td><td>${unitShare == null ? '待补充' : pct(unitShare)}</td><td>${k.units ? money(k.sales / k.units) : '待补充'}</td><td><span class="status">${status}</span></td></tr>`;
+      return `<tr data-open="${routeIdFor(model)}" data-name="${escapeHtml(model.name).toLowerCase()}"><td><b>${escapeHtml(model.name)}</b></td><td>${m.rows ? money(m.sales) : '待补充'}</td><td>${m.rows ? count(m.units) : '待补充'}</td><td>${k.rows ? money(k.sales) : '待补充'}</td><td>${k.rows ? count(k.units) : '待补充'}</td><td>${salesShare == null ? '待补充' : pct(salesShare)}</td><td>${unitShare == null ? '待补充' : pct(unitShare)}</td><td>${k.units ? money(k.sales / k.units) : '待补充'}</td><td><span class="status">${status}</span></td></tr>`;
     }).join('');
   }
 
@@ -193,7 +199,7 @@
       const profitCompletion = monthBudget.profit ? pct(current.profit / monthBudget.profit) : '待补充';
       const profitYtdCompletion = ytdBudget.profit ? pct(sumRows(ytdKm, 'profit') / ytdBudget.profit) : '待补充';
       const judgment = current.rows ? (currentProfitRate != null && currentProfitRate < 0 ? '利润为负' : '已接入') : '待补充';
-      return `<tr data-open="${model.id}" data-name="${escapeHtml(model.name).toLowerCase()}"><td><b>${escapeHtml(model.name)}</b></td><td>${salesCompletion}</td><td>${salesYtdCompletion}</td><td>${profitCompletion}</td><td>${profitYtdCompletion}</td><td>${currentProfitRate == null ? '待补充' : pct(currentProfitRate)}</td><td>${currentProfitRate == null ? '—' : rateChange(currentProfitRate, previousProfitRate)}</td><td>${currentAdRate == null ? '待补充' : pct(currentAdRate)}</td><td>${currentAdRate == null ? '—' : rateChange(currentAdRate, previousAdRate)}</td><td>${currentRefundRate == null ? '待补充' : pct(currentRefundRate)}</td><td>${currentRefundRate == null ? '—' : rateChange(currentRefundRate, previousRefundRate)}</td><td><span class="status">${judgment}</span></td></tr>`;
+      return `<tr data-open="${routeIdFor(model)}" data-name="${escapeHtml(model.name).toLowerCase()}"><td><b>${escapeHtml(model.name)}</b></td><td>${salesCompletion}</td><td>${salesYtdCompletion}</td><td>${profitCompletion}</td><td>${profitYtdCompletion}</td><td>${currentProfitRate == null ? '待补充' : pct(currentProfitRate)}</td><td>${currentProfitRate == null ? '—' : rateChange(currentProfitRate, previousProfitRate)}</td><td>${currentAdRate == null ? '待补充' : pct(currentAdRate)}</td><td>${currentAdRate == null ? '—' : rateChange(currentAdRate, previousAdRate)}</td><td>${currentRefundRate == null ? '待补充' : pct(currentRefundRate)}</td><td>${currentRefundRate == null ? '—' : rateChange(currentRefundRate, previousRefundRate)}</td><td><span class="status">${judgment}</span></td></tr>`;
     }).join('');
   }
 
@@ -225,10 +231,11 @@
       const topMarketSales = topSubmodel?.marketSales || 0;
       const share = topMarketSales > 0 && topSubmodel?.kmSales > 0 ? topSubmodel.kmSales / topMarketSales : null;
       const status = topSubmodel || topCategory ? '已接入' : '待补充';
+      const routeId = routeIdFor(model);
       const link = (label, focus) => label
-        ? `<button type="button" class="table-link" data-open="${model.id}" data-focus-${focus}="${escapeHtml(label)}">${escapeHtml(label)}</button>`
+        ? `<button type="button" class="table-link" data-open="${routeId}" data-focus-vehicle-name="${escapeHtml(model.name)}" data-focus-${focus}="${escapeHtml(label)}">${escapeHtml(label)}</button>`
         : '<span class="placeholder">待补充</span>';
-      return `<tr data-open="${model.id}" data-name="${escapeHtml(model.name).toLowerCase()}" data-vehicle-id="${model.id}"><td><b>${escapeHtml(model.name)}</b></td><td>${link(topSubmodel?.name, 'submodel')}</td><td>${link(topCategory?.name, 'category')}</td><td>${topSales ? money(topSales) : '待补充'}</td><td>${share == null ? '待补充' : pct(share)}</td><td><span class="status">${status}</span></td></tr>`;
+      return `<tr data-open="${routeId}" data-name="${escapeHtml(model.name).toLowerCase()}" data-vehicle-id="${model.id}"><td><b>${escapeHtml(model.name)}</b></td><td>${link(topSubmodel?.name, 'submodel')}</td><td>${link(topCategory?.name, 'category')}</td><td>${topSales ? money(topSales) : '待补充'}</td><td>${share == null ? '待补充' : pct(share)}</td><td><span class="status">${status}</span></td></tr>`;
     }).join('');
   }
 
@@ -237,6 +244,7 @@
     if (open && (open.dataset.focusSubmodel || open.dataset.focusCategory)) {
       window.__vehicleFocus = {
         vehicleId: open.dataset.open,
+        vehicleName: open.dataset.focusVehicleName || open.closest('tr')?.dataset.name || '',
         submodel: open.dataset.focusSubmodel || '',
         category: open.dataset.focusCategory || ''
       };
