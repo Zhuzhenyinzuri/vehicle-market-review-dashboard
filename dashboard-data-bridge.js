@@ -593,9 +593,11 @@
       ? rows.filter(row => text(row.vehicle_level) === state.categoryVehicleLevel)
       : rows;
     const target = document.getElementById('categoryRows');
+    const summary = document.getElementById('categorySummary');
     if (!target) return;
     if (!filteredRows.length) {
-      target.innerHTML = '<tr><td colspan="9" class="placeholder">当前月份市场表未识别到三级品类字段</td></tr>';
+      target.innerHTML = '<tr><td colspan="9" class="placeholder">当前月份没有可匹配的三级品类数据</td></tr>';
+      if (summary) summary.innerHTML = '<b>品类数据状态：</b>无匹配。当前市场数据已接入，但没有识别到三级品类字段，请检查市场数据中的“三级品类”列。';
       return;
     }
     const priorMonth = data.month ? `${Number(data.month.slice(0, 4)) - 1}-${data.month.slice(5, 7)}` : '';
@@ -632,7 +634,15 @@
       if (text(row.asin) && number(row.km_sales) > 0) current.asinRows.push(row.asin);
       groups.set(key, current);
     });
-    target.innerHTML = [...groups.values()].sort((a, b) => b.km_sales - a.km_sales).slice(0, 30)
+    const rankedGroups = [...groups.values()].sort((a, b) => b.km_sales - a.km_sales).slice(0, 30);
+    const top = rankedGroups[0];
+    const opportunity = rankedGroups
+      .filter(row => row.market_sales > 0 && (row.km_sales / row.market_sales) < 0.05)
+      .sort((a, b) => b.market_sales - a.market_sales)[0];
+    if (summary) {
+      summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} 品类结论：</b>${top ? `KM销售额最高的是 <strong>${escapeHtml(top.name)}</strong>，KM销售额 ${money(top.km_sales)}。` : ''}${opportunity ? ` 当前市场规模较大但KM市占偏低的品类是 <strong>${escapeHtml(opportunity.name)}</strong>，建议优先检查产品覆盖和Listing转化。` : ' 当前未识别到明显的低市占品类机会。'}`;
+    }
+    target.innerHTML = rankedGroups
       .map(row => {
         const prior = priorByCategory.get(row.name);
         const marketYoy = prior?.market_sales > 0
@@ -651,6 +661,70 @@
         const skuCount = new Set(row.asinRows.map(asin => text(asin).toUpperCase())).size;
         return `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>${marketYoy}</td><td>${money(row.km_sales)}</td><td>${currentShare != null ? percent(currentShare) : '待补充'}</td><td>${shareYoy}</td><td>${profitRate}</td><td>${adRate}</td><td>${refundRate}</td><td>${count(skuCount)}</td><td><span class="status positive">已接入</span></td></tr>`;
       }).join('');
+  }
+
+  function renderProductCoverage(data) {
+    const card = headingSection(document.getElementById('tab-product'), '产品覆盖与新品机会');
+    const summary = document.getElementById('productCoverageSummary');
+    const notice = document.getElementById('productCoverageNotice');
+    const wrap = document.getElementById('productCoverageWrap');
+    const head = document.querySelector('#productCoverageTable thead');
+    const body = document.getElementById('productCoverageRows');
+    if (!card || !summary || !notice || !wrap || !head || !body) return;
+    const currentRows = rowsAtMonth(data.market, data.month).filter(row => text(row.category_name));
+    if (!currentRows.length) {
+      summary.innerHTML = '<div><b>矩阵范围</b><span>待补充</span></div><div><b>高需求未覆盖</b><span>待补充</span></div><div><b>优势品类</b><span>待补充</span></div><div><b>数据状态</b><span>无匹配</span></div>';
+      notice.innerHTML = '<b>当前月份暂无“子车型 × 三级品类”数据。</b><br>市场数据中需要同时包含 <strong>三级品类、子车型/年款、ASIN、市场销售额和 KM销售额</strong>。当前市场数据已接入，但三级品类字段没有匹配到记录，因此不要求重新上传其他模块。';
+      wrap.style.display = 'none';
+      return;
+    }
+    const priorRows = rowsAtMonth(data.market, previousMonth(data.month)).filter(row => text(row.category_name));
+    const submodelName = row => [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ') || '未分类子车型';
+    const categories = [...new Set(currentRows.map(row => text(row.category_name)))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    const submodels = [...new Set(currentRows.map(submodelName))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    const marketTotal = sum(currentRows, 'market_sales');
+    const grouped = new Map();
+    currentRows.forEach(row => {
+      const key = `${submodelName(row)}||${text(row.category_name)}`;
+      const item = grouped.get(key) || { marketSales: 0, kmSales: 0, asins: new Set() };
+      item.marketSales += number(row.market_sales);
+      item.kmSales += number(row.km_sales);
+      if (text(row.asin) && number(row.km_sales) > 0) item.asins.add(text(row.asin).toUpperCase());
+      grouped.set(key, item);
+    });
+    const priorGrouped = new Map();
+    priorRows.forEach(row => {
+      const key = `${submodelName(row)}||${text(row.category_name)}`;
+      const item = priorGrouped.get(key) || { marketSales: 0 };
+      item.marketSales += number(row.market_sales);
+      priorGrouped.set(key, item);
+    });
+    const classify = item => {
+      if (!item || item.marketSales <= 0) return { cls: 'none', label: '无市场数据' };
+      const share = item.kmSales / item.marketSales;
+      if (item.kmSales <= 0) return { cls: 'opportunity', label: '高需求未覆盖' };
+      if (share >= 0.2) return { cls: 'strong', label: '优势品类' };
+      if (share < 0.05) return { cls: 'opportunity', label: '增长机会' };
+      return { cls: 'normal', label: '正常覆盖' };
+    };
+    let opportunityCount = 0;
+    let strongCount = 0;
+    const cells = submodels.map(submodel => categories.map(category => {
+      const item = grouped.get(`${submodel}||${category}`) || { marketSales: 0, kmSales: 0, asins: new Set() };
+      const state = classify(item);
+      if (state.cls === 'opportunity') opportunityCount++;
+      if (state.cls === 'strong') strongCount++;
+      const share = item.marketSales > 0 ? item.kmSales / item.marketSales : null;
+      const prior = priorGrouped.get(`${submodel}||${category}`);
+      const growth = prior?.marketSales > 0 ? item.marketSales / prior.marketSales - 1 : null;
+      const growthText = growth == null ? '环比：—' : `环比：${growth >= 0 ? '+' : ''}${(growth * 100).toFixed(1)}%`;
+      return `<td class="coverage-cell ${state.cls}"><span class="coverage-main">${item.marketSales > 0 ? money(item.marketSales) : '—'}</span><span class="coverage-meta">KM市占：${share == null ? '—' : percent(share)} · SKU：${count(item.asins.size)}</span><span class="coverage-meta">${growthText}</span><span class="coverage-status">${state.label}</span></td>`;
+    }).join(''));
+    head.innerHTML = `<tr><th>子车型/年款</th>${categories.map(category => `<th>${escapeHtml(category)}</th>`).join('')}</tr>`;
+    body.innerHTML = submodels.slice(0, 20).map((submodel, index) => `<tr><td><b>${escapeHtml(submodel)}</b><br><span class="note">市场销售额 ${money(sum(currentRows.filter(row => submodelName(row) === submodel), 'market_sales'))}</span></td>${cells[index]}</tr>`).join('');
+    summary.innerHTML = `<div><b>矩阵范围</b><span>${count(submodels.length)} 个子车型 × ${count(categories.length)} 个三级品类</span></div><div><b>高需求未覆盖</b><span>${count(opportunityCount)} 个格子</span></div><div><b>优势品类</b><span>${count(strongCount)} 个格子</span></div><div><b>数据状态</b><span>已接入</span></div>`;
+    notice.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} 覆盖判断</b><br>市场销售额合计 ${money(marketTotal)}。黄色表示市场已有需求但 KM 覆盖不足，绿色表示 KM 市占较高。`;
+    wrap.style.display = '';
   }
 
   function renderSearch(data) {
@@ -1271,6 +1345,7 @@
       renderBrandCompetition(data);
       renderBudget(data);
       renderCategories(data);
+      renderProductCoverage(data);
       renderSearch(data);
 
       const secondarySets = await Promise.allSettled([
@@ -1301,6 +1376,7 @@
       renderBrandCompetition(data);
       renderBudget(data);
       renderCategories(data);
+      renderProductCoverage(data);
       renderSearch(data);
       renderOpportunity(data);
       renderFbt(data);
@@ -1348,7 +1424,10 @@
   document.addEventListener('change', event => {
     if (event.target?.id !== 'categoryVehicleFilter') return;
     state.categoryVehicleLevel = event.target.value || '';
-    if (state.lastData) renderCategories(state.lastData);
+    if (state.lastData) {
+      renderCategories(state.lastData);
+      renderProductCoverage(state.lastData);
+    }
   });
   const title = document.getElementById('vehicleTitle');
   if (title) new MutationObserver(schedule).observe(title, { childList: true, subtree: true, characterData: true });
