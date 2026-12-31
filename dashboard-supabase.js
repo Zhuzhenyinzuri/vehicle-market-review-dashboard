@@ -116,7 +116,7 @@
       if (value >= 1000) return '$' + Math.round(value / 1000) + 'K';
       return '$' + Math.round(value).toLocaleString('en-US');
     };
-    const metricLabel = metric === 'units' ? '销量' : metric === 'asp' ? '平均价格' : '销售额';
+    const metricLabel = metric === 'units' ? '销量' : metric === 'asp' ? '客单价' : '销售额';
     const title = document.getElementById('portfolioTrendTitle');
     const note = document.getElementById('portfolioTrendNote');
     if (title) title.textContent = `市场与KEMIMOTO${metricLabel}趋势`;
