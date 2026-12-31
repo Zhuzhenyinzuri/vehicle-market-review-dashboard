@@ -1206,6 +1206,28 @@
     renderRows(document.getElementById('detectorRows'));
   }
   function renderFbt(data) {
+    const vehicleName = text(data.vehicleName || '当前车型');
+    const vehicleLabel = escapeHtml(vehicleName);
+    const monthLabel = escapeHtml(data.month || '当前月份');
+    const title = document.getElementById('fbtModuleTitle');
+    const scope = document.getElementById('fbtModuleScope');
+    const badge = document.getElementById('fbtVehicleBadge');
+    const metricTitle = document.getElementById('fbtMetricTitle');
+    const mappingTitle = document.getElementById('fbtMappingTitle');
+    if (title) title.textContent = `${vehicleName} FBT关联购买率与覆盖率`;
+    if (scope) scope.textContent = `当前车型：${vehicleName}｜数据月份：${data.month || '当前月份'}｜仅统计该车型已映射的 KEMIMOTO ASIN、订单和 FBT 采集结果`;
+    if (badge) badge.textContent = `${vehicleName} · ${data.month || '当前月份'}`;
+    if (metricTitle) metricTitle.textContent = `${vehicleName} FBT购买率与覆盖率汇总`;
+    if (mappingTitle) mappingTitle.textContent = `${vehicleName} FBT数据映射与覆盖状态`;
+    document.querySelectorAll('[data-fbt-label]').forEach(element => {
+      const labels = {
+        'purchase-rate': `${vehicleName} FBT关联购买率`,
+        'purchase-count': `${vehicleName} 关联购买订单`,
+        sales: `${vehicleName} FBT关联销售额`,
+        'coverage-count': `${vehicleName} FBT覆盖ASIN数`
+      };
+      element.textContent = labels[element.dataset.fbtLabel] || element.textContent;
+    });
     const rows = rowsAtMonth(data.fbt, data.month).filter(row => text(row.record_type) !== 'FBT年度目标');
     const latestByMetric = new Map();
     rows.forEach(row => {
@@ -1239,8 +1261,8 @@
         const isCoverage = row.metric_type === 'coverage_rate';
         const confirmed = isCoverage ? row.related_item_count : row.purchase_count;
         const total = row.main_order_count;
-        const label = isCoverage ? 'FBT关联覆盖率' : 'FBT关联购买率';
-        const definition = isCoverage ? '已覆盖 KEMIMOTO ASIN / KEMIMOTO ASIN 总数' : '发生关联购买订单 / KM订单总数';
+        const label = isCoverage ? `${vehicleName} FBT关联覆盖率` : `${vehicleName} FBT关联购买率`;
+        const definition = isCoverage ? `${vehicleName} 已覆盖 KEMIMOTO ASIN / ${vehicleName} KEMIMOTO ASIN 总数` : `${vehicleName} 发生关联购买订单 / ${vehicleName} KM订单总数`;
         return `<tr><td>${label}</td><td>${definition}</td><td>${count(confirmed)}</td><td>${count(total)}</td><td>${percent(row.purchase_rate)}</td><td>${escapeHtml(row.notes || '已接入汇总指标')}</td><td><span class="status">已接入</span></td></tr>`;
       }).join('') : '<tr><td colspan="7" class="placeholder">当前月份没有 FBT 汇总数据</td></tr>';
     }
@@ -1252,12 +1274,12 @@
       return;
     }
     const coverageText = coverage
-      ? `市场数据按品牌 = KEMIMOTO 且包含 ASIN 作为主集合，共 ${count(coverage.main_order_count)} 个 ASIN。FBT采集已核实 ${collected == null ? '—' : count(collected)} 个，确认有关联 ${count(coverage.related_item_count)} 个。`
+      ? `${vehicleName} 市场数据按品牌 = KEMIMOTO 且包含 ASIN 作为主集合，共 ${count(coverage.main_order_count)} 个 ASIN。FBT采集已核实 ${collected == null ? '—' : count(collected)} 个，确认有关联 ${count(coverage.related_item_count)} 个。`
       : '未找到 FBT 覆盖率汇总记录。';
     const purchaseText = purchase
-      ? `KM订单使用平台 SKU 映射到 ASIN 后计算，关联订单 ${count(purchase.purchase_count)} / KM订单 ${count(purchase.main_order_count)}。${orderLines == null ? '' : `订单明细 ${count(orderLines)} 行，SKU匹配 ${count(matchedSkuLines ?? 0)} 行。`}`
+      ? `${vehicleName} KM订单使用平台 SKU 映射到 ASIN 后计算，关联订单 ${count(purchase.purchase_count)} / KM订单 ${count(purchase.main_order_count)}。${orderLines == null ? '' : `订单明细 ${count(orderLines)} 行，SKU匹配 ${count(matchedSkuLines ?? 0)} 行。`}`
       : '未找到 FBT 关联购买率汇总记录。';
-    mapping.innerHTML = `<b>已复用现有上传数据</b><div class="fbt-mapping-list"><div class="fbt-mapping-row"><strong>市场 ASIN 映射</strong><span>${coverageText}</span></div><div class="fbt-mapping-row"><strong>订单关联映射</strong><span>${purchaseText}</span></div><div class="fbt-mapping-row"><strong>明细排名</strong><span>当前数据库保存的是汇总指标，没有保存主 ASIN、关联 ASIN 和关联 SKU 明细，因此此处不再显示空排名表。</span></div></div>`;
+    mapping.innerHTML = `<b>${vehicleLabel} · ${monthLabel} 已复用现有上传数据</b><div class="fbt-mapping-list"><div class="fbt-mapping-row"><strong>${vehicleLabel} 市场 ASIN 映射</strong><span>${coverageText}</span></div><div class="fbt-mapping-row"><strong>${vehicleLabel} 订单关联映射</strong><span>${purchaseText}</span></div><div class="fbt-mapping-row"><strong>${vehicleLabel} 明细范围</strong><span>当前数据库保存的是该车型的汇总指标，没有保存主 ASIN、关联 ASIN 和关联 SKU 明细，因此此处不显示跨车型或空排名表。</span></div></div>`;
   }
   function renderCompetition(data) {
     const tables = document.querySelectorAll('#tab-competition table.table');
@@ -1514,7 +1536,7 @@
       if (asin && sku && !systemSkuByAsin.has(asin)) systemSkuByAsin.set(asin, sku);
     });
     const topCategories = [...currentGroups.values()].sort((a, b) => b.refund - a.refund).slice(0, 3);
-    const categoryOptions = topCategories.map(item => item.name);
+    const categoryOptions = [...currentGroups.values()].sort((a, b) => b.refund - a.refund).map(item => item.name);
     const render = selectedName => {
       const selected = selectedName && currentGroups.has(selectedName) ? currentGroups.get(selectedName) : null;
       const selectedPrior = selected ? priorGroups.get(selected.name) : null;
