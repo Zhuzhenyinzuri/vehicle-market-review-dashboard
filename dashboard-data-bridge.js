@@ -1017,8 +1017,10 @@
     if (!summary) {
       summary = document.createElement('div');
       summary.id = 'trafficSummary';
-      summary.className = 'kpis section';
-      document.getElementById('tab-search')?.prepend(summary);
+      summary.className = 'kpis';
+      const trafficSection = document.getElementById('trafficSummarySection');
+      if (trafficSection) trafficSection.appendChild(summary);
+      else document.getElementById('tab-search')?.prepend(summary);
     }
     summary.innerHTML = [
       ['流量', count(km.traffic), changeHtml(km.traffic, priorKm.traffic, 'up')],
@@ -1411,7 +1413,7 @@
     const allLabelTotal = [...allLabelCounts.values()].reduce((total, value) => total + value, 0);
     const summary = [...allLabelCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
       .map(([label, value]) => `${label} ${value}条（${allLabelTotal ? (value / allLabelTotal * 100).toFixed(1) : '0.0'}%）`).join('；');
-    const refundCard = headingSection(document, '一、退款率异常SKU跟进');
+    const refundCard = headingSection(document, '1. 退款相关');
     const refundNote = refundCard?.querySelector('.note');
     if (refundNote && summary) refundNote.textContent = `客诉二级标签占比最高：${summary}。优先处理退款率高于目标或环比恶化的SKU。`;
     const adRows = skuRows
@@ -1422,8 +1424,7 @@
       refundBody.innerHTML = refundRows.length ? refundRows.map(item => {
         const row = item.row;
         const operations = item.responsibility === '产品端' ? '补充适配说明并核查产品结构' : '优化Listing、客服话术和售后流程';
-        const product = item.responsibility === '产品端' ? '复核质量、尺寸、适配和配件完整性' : '—';
-        return `<tr><td>${escapeHtml(item.systemSku || '待匹配')}</td><td>${escapeHtml(row.vehicle_level || '全部')}</td><td>${escapeHtml(row.category_name || '未分类')}</td><td>${money(row.km_sales)}</td><td>${percent(item.refundRate)}</td><td>—</td><td>${escapeHtml(item.refundReason)}</td><td>${escapeHtml(item.responsibility)}</td><td>${escapeHtml(operations)}</td><td>${escapeHtml(product)}</td><td>待分配</td><td><span class="status">待处理</span></td></tr>`;
+        return `<tr><td>${escapeHtml(item.systemSku || '待匹配')}</td><td>${escapeHtml(row.vehicle_level || '全部')}</td><td>${escapeHtml(row.category_name || '未分类')}</td><td>${money(row.km_sales)}</td><td>${percent(item.refundRate)}</td><td>—</td><td>${escapeHtml(item.refundReason)}</td><td>${escapeHtml(item.responsibility)}</td><td>${escapeHtml(operations)}</td><td>待分配</td><td><span class="status">待处理</span></td></tr>`;
       }).join('') : `<tr><td colspan="12" class="placeholder">当前月份没有达到异常阈值的退款 SKU</td></tr>`;
     }
     if (adBody) {
