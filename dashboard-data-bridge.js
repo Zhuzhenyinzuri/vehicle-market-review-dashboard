@@ -264,9 +264,7 @@
       const x = xFor(index);
       const marketY = yFor(marketSeries[index]);
       const kmY = yFor(kmSeries[index]);
-      const monthLabel = index % 2 === 0 || index === months.length - 1
-        ? `<text class="chart-label" x="${x.toFixed(1)}" y="${height - 18}" text-anchor="middle">${month.slice(2)}</text>`
-        : '';
+      const monthLabel = `<text class="chart-label" x="${x.toFixed(1)}" y="${height - 18}" text-anchor="middle">${month.slice(2)}</text>`;
       return `${monthLabel}<circle cx="${x.toFixed(1)}" cy="${marketY.toFixed(1)}" r="3.4" fill="#3267d6"/><circle cx="${x.toFixed(1)}" cy="${kmY.toFixed(1)}" r="3.4" fill="#e38a00"/><text class="chart-value" x="${(x - 1).toFixed(1)}" y="${labelY(marketSeries[index]).toFixed(1)}" text-anchor="middle" fill="#3267d6">${formatValue(marketSeries[index])}</text><text class="chart-value" x="${(x + 1).toFixed(1)}" y="${labelY(kmSeries[index]).toFixed(1)}" text-anchor="middle" fill="#e38a00">${formatValue(kmSeries[index])}</text>`;
     }).join('');
     svg.setAttribute('preserveAspectRatio', 'none');
