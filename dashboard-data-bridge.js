@@ -162,6 +162,7 @@
     const momUnitsShare = marketMom.units ? kmMom.units / marketMom.units : 0;
     const yoyUnitsShare = marketYoy.units ? kmYoy.units / marketYoy.units : 0;
     const summary = document.getElementById('marketOverviewSummary');
+    const trendPeriod = data.month ? data.month.replace(/^(\d{4})-(\d{2})$/, '$1年$2月') : '当前月份';
     const trendHtml = (current, prior) => {
       if (current == null || prior == null || prior <= 0) return '<span>—</span>';
       const delta = current / prior - 1;
@@ -169,7 +170,7 @@
       const improving = delta > 0;
       return `<span class="${improving ? 'positive' : 'negative'}">${improving ? '↑' : '↓'}${Math.abs(delta * 100).toFixed(1)}%</span>`;
     };
-    if (summary) summary.innerHTML = `<div><b>${escapeHtml(data.month || '当前月份')} · 合计：</b>市场销售额 <strong>${money(market.sales)}</strong>，销量 <strong>${count(market.units)}</strong>；KM销售额 <strong>${money(km.sales)}</strong>，销量 <strong>${count(km.units)}</strong>。KM销售额市占 <strong>${percent(salesShare)}</strong>，销量市占 <strong>${percent(unitsShare)}</strong>。</div><div class="market-trend-line"><b>整体市场</b> 环比销量${trendHtml(market.units, marketMom.units)}，销售额${trendHtml(market.sales, marketMom.sales)}；同比销量${trendHtml(market.units, marketYoy.units)}，销售额${trendHtml(market.sales, marketYoy.sales)}</div><div class="market-trend-line"><b>KM</b> 环比销量${trendHtml(km.units, kmMom.units)}，销售额${trendHtml(km.sales, kmMom.sales)}；同比销量${trendHtml(km.units, kmYoy.units)}，销售额${trendHtml(km.sales, kmYoy.sales)}</div>`;
+    if (summary) summary.innerHTML = `<div><b>${escapeHtml(data.month || '当前月份')} · 合计：</b>市场销售额 <strong>${money(market.sales)}</strong>，销量 <strong>${count(market.units)}</strong>；KM销售额 <strong>${money(km.sales)}</strong>，销量 <strong>${count(km.units)}</strong>。KM销售额市占 <strong>${percent(salesShare)}</strong>，销量市占 <strong>${percent(unitsShare)}</strong>。</div><div class="market-trend-line"><b>整体市场 ${trendPeriod}</b>：环比销量${trendHtml(market.units, marketMom.units)}，销售额${trendHtml(market.sales, marketMom.sales)}；同比销量${trendHtml(market.units, marketYoy.units)}，销售额${trendHtml(market.sales, marketYoy.sales)}</div><div class="market-trend-line"><b>KM ${trendPeriod}</b>：环比销量${trendHtml(km.units, kmMom.units)}，销售额${trendHtml(km.sales, kmMom.sales)}；同比销量${trendHtml(km.units, kmYoy.units)}，销售额${trendHtml(km.sales, kmYoy.sales)}</div>`;
     const metrics = {
       'market-sales': { value: money(market.sales), mom: changeHtml(market.sales, marketMom.sales), yoy: changeHtml(market.sales, marketYoy.sales) },
       'market-units': { value: count(market.units), mom: changeHtml(market.units, marketMom.units), yoy: changeHtml(market.units, marketYoy.units) },
