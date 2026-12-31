@@ -668,6 +668,7 @@
     const budgetRows = rowsAtMonth(data.budget, data.month);
     const km = aggregateKm(data.km, data.month);
     const target = budgetTargetForMonth(data.budget, data.month);
+    console.log('budget-debug', data.month, data.budget?.length || 0, budgetRows.length, target);
     if (!body || !budgetRows.length || !target) {
       if (body) body.innerHTML = '<tr><td colspan="11" class="placeholder">当前月份未上传预算数据</td></tr>';
       return;
