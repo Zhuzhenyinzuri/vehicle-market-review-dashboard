@@ -13,9 +13,8 @@
     return index === -1 ? VEHICLE_ORDER.length : index;
   };
   const routeIdFor = model => {
-    const route = Array.isArray(window.vehicles)
-      ? window.vehicles.find(item => text(item.name).toLowerCase() === text(model?.name).toLowerCase())
-      : null;
+    const routes = typeof vehicles !== 'undefined' && Array.isArray(vehicles) ? vehicles : [];
+    const route = routes.find(item => text(item.name).toLowerCase() === text(model?.name).toLowerCase());
     return route?.id || model?.id;
   };
   const monthOf = row => text(row?.data_month).slice(0, 7);
