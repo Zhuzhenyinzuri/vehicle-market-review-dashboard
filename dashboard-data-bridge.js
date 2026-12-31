@@ -1292,7 +1292,6 @@
     const tables = document.querySelectorAll('#tab-competition table.table');
     const refundBody = tables[0]?.tBodies[0];
     const adBody = tables[1]?.tBodies[0];
-    if (!refundBody && !adBody) return;
     const km = aggregateKm(data.km, data.month);
     const market = aggregateMarket(data.market, data.month);
     const complaints = rowsAtMonth(data.complaints, data.month);
