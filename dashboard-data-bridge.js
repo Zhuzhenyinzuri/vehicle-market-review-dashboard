@@ -1490,7 +1490,7 @@
       renderSearch(data);
 
       const secondarySets = await Promise.allSettled([
-        fetchTable('budget_targets', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
+        fetchTable('budget_targets', 'select=*&vehicle_id=eq.' + vehicle.id + '&sku=eq.%E5%90%88%E8%AE%A1&order=data_month.desc,id.asc'),
         fetchTable('category_share', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('vehicle_share', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('aba_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
