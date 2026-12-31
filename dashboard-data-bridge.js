@@ -1425,7 +1425,7 @@
         const row = item.row;
         const operations = item.responsibility === '产品端' ? '补充适配说明并核查产品结构' : '优化Listing、客服话术和售后流程';
         return `<tr><td>${escapeHtml(item.systemSku || '待匹配')}</td><td>${escapeHtml(row.vehicle_level || '全部')}</td><td>${escapeHtml(row.category_name || '未分类')}</td><td>${money(row.km_sales)}</td><td>${percent(item.refundRate)}</td><td>—</td><td>${escapeHtml(item.refundReason)}</td><td>${escapeHtml(item.responsibility)}</td><td>${escapeHtml(operations)}</td><td>待分配</td><td><span class="status">待处理</span></td></tr>`;
-      }).join('') : `<tr><td colspan="12" class="placeholder">当前月份没有达到异常阈值的退款 SKU</td></tr>`;
+      }).join('') : `<tr><td colspan="11" class="placeholder">当前月份没有达到异常阈值的退款 SKU</td></tr>`;
     }
     if (adBody) {
       adBody.innerHTML = adRows.length ? adRows.map(item => {
