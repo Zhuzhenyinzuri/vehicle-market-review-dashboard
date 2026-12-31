@@ -1194,7 +1194,7 @@
         summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} · 搜索词趋势概括</b><p>1、${vehicleName}相关关键词近90天整体表现分化，${trendSentence}${topGrowthText ? `其中${topGrowthText}。` : ''}</p><p>2、${yearRows.length ? `${vehicleName}相关年份车型词共 ${count(yearRows.length)} 个，${longDeclineCount ? `近180天有 ${count(longDeclineCount)} 个仍处于下降，说明中期搜索需求偏弱。` : '近180天趋势待补充。'}` : '当前数据未识别到年份车型词，建议继续补充车型词趋势。'}</p><p>3、${topDeclineText ? `短期下降较明显的词包括${topDeclineText}，建议优先复核对应配件词的 Listing、广告承接和商品覆盖。` : '当前没有识别到近90天下降词。'}</p><p>4、${yearRecovery.length ? `部分年份车型词短期出现回升，例如${yearRecovery.map(row => `“${escapeHtml(row.keyword)}” <span class="positive">${trendText(growthValue(row, 90))}</span>`).join('、')}，但${longDeclineCount ? '中期趋势仍偏弱，建议持续观察，不宜仅依据短期增幅扩大投入。' : '近180天数据待补充。'}` : `当前共 ${count(keywordCount)} 个搜索词，合计搜索量 ${count(totalVolume)}，品牌词 ${count(brandRows.length)} 个。`}</p>`;
       }
     }
-    const renderRows = target => {
+    const renderRows = (target, mode) => {
       if (!target) return;
       const registry = typeof window.getVehicleRegistryModels === 'function'
         ? window.getVehicleRegistryModels()
@@ -1213,22 +1213,33 @@
         const normalized = normalize(model?.name || model?.id);
         return profiles.find(item => item.match.some(alias => normalized.includes(alias))) || null;
       };
-      const findKeywordRow = keyword => rows.find(row => text(row.keyword).toLowerCase() === keyword.toLowerCase());
+      const findKeywordRow = (keyword, expectedType) => {
+        const exact = rows.filter(row => text(row.keyword).toLowerCase() === keyword.toLowerCase());
+        return exact.find(row => !expectedType || !text(row.keyword_type) || text(row.keyword_type) === expectedType) || exact[0] || null;
+      };
       const formatKeywordMetric = row => row ? count(row.search_volume) : '<span class="placeholder">待补充</span>';
-      const profileRows = registry.map(model => {
+      const judgmentFor = row => row ? (growthValue(row, 90) > 0 ? '增长机会' : growthValue(row, 90) < 0 ? '需求下降' : '趋势持平') : '待补充';
+      const renderRow = (model, keyword, row, label) => {
+        const status = row ? '已匹配' : '待补充对应关键词';
+        return `<tr data-vehicle-id="${escapeHtml(model.id || '')}" data-name="${escapeHtml(model.name || '').toLowerCase()}"><td><b>${escapeHtml(model.name || '未命名车型')}</b></td><td><b>${escapeHtml(label || keyword)}</b></td><td>${formatKeywordMetric(row)}</td><td>${trendHtml(growthValue(row, 90))}</td><td>${trendHtml(growthValue(row, 180))}</td><td>${status}</td><td><span class="status">${judgmentFor(row)}</span></td></tr>`;
+      };
+      const secondaryRows = registry.map(model => {
         const profile = profileFor(model);
-        if (!profile) return `<tr data-vehicle-id="${escapeHtml(model.id || '')}"><td><b>${escapeHtml(model.name || '未命名车型')}</b></td><td class="placeholder">二级车型词待补充</td><td class="placeholder">品牌词待补充</td><td class="placeholder">待补充</td><td class="placeholder">待补充</td><td class="placeholder">待补充</td><td class="placeholder">待补充</td><td><span class="status">待判断</span></td></tr>`;
-        const keywordRow = findKeywordRow(profile.keyword);
-        const brandRows = profile.brands.map(brand => rows.find(row => text(row.keyword).toLowerCase() === brand.toLowerCase() && text(row.keyword_type) === '品牌词'));
-        const brandText = profile.brands.map(brand => `<span class="brand-chip">${escapeHtml(brand)}</span>`).join(' ');
-        const status = keywordRow || brandRows.some(Boolean) ? '已匹配部分关键词' : '待补充对应关键词';
-        const judgment = keywordRow ? (growthValue(keywordRow, 90) > 0 ? '增长机会' : '待判断') : '待补充';
-        return `<tr data-vehicle-id="${escapeHtml(model.id || '')}" data-name="${escapeHtml(model.name || '').toLowerCase()}"><td><b>${escapeHtml(model.name || '未命名车型')}</b></td><td><b>${escapeHtml(profile.keyword)}</b></td><td>${brandText}</td><td>${formatKeywordMetric(keywordRow)}</td><td>${trendHtml(growthValue(keywordRow, 90))}</td><td>${trendHtml(growthValue(keywordRow, 180))}</td><td>${status}</td><td><span class="status">${judgment}</span></td></tr>`;
+        const keyword = profile?.keyword || '待补充';
+        return renderRow(model, keyword, profile ? findKeywordRow(keyword, '二级车型词') : null, keyword);
       });
-      target.innerHTML = profileRows.length
-        ? profileRows.join('')
-        : '<tr><td colspan="8" class="placeholder">未配置车型关键词</td></tr>';
+      const brandRows = registry.flatMap(model => {
+        const profile = profileFor(model);
+        const brands = profile?.brands || [];
+        return brands.map(brand => renderRow(model, brand, findKeywordRow(brand, '品牌词'), brand));
+      });
+      const output = mode === 'brand' ? brandRows : secondaryRows;
+      target.innerHTML = output.length
+        ? output.join('')
+        : `<tr><td colspan="7" class="placeholder">未配置${mode === 'brand' ? '品牌' : '二级车型'}关键词</td></tr>`;
     };
+    renderRows(document.getElementById('detectorSecondaryRows'), 'secondary');
+    renderRows(document.getElementById('detectorBrandRows'), 'brand');
     const abaByKeyword = new Map(rowsAtMonth(data.aba, data.month).map(row => [text(row.keyword).toLowerCase(), row]));
     const valueOr = (value, fallback) => value === null || value === undefined || value === '' ? fallback : value;
     const opportunityProductCell = (abaRow, index) => {
