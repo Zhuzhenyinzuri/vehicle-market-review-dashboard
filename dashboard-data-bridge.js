@@ -1098,19 +1098,6 @@
       }).join('') : '<tr><td colspan="10" class="placeholder">当前月份未上传 ABA 搜索结果与 Top3 商品位数据</td></tr>';
     }
 
-    const keywordBody = tables[1]?.tBodies[0];
-    if (keywordBody) {
-      keywordBody.innerHTML = aba.length ? aba.slice(0, 60).map(row => {
-        const products = [1, 2, 3].map(index => ({ click: row[`click_share_${index}`], conversion: row[`conversion_share_${index}`] }));
-        const totalClick = products.reduce((total, item) => total + (Math.abs(number(item.click)) <= 1 ? number(item.click) * 100 : number(item.click)), 0);
-        const totalConversion = products.reduce((total, item) => total + (Math.abs(number(item.conversion)) <= 1 ? number(item.conversion) * 100 : number(item.conversion)), 0);
-        const slots = kmSlotCount(row);
-        const worsening = rankDelta(row) != null && rankDelta(row) < 0;
-        const judgment = slots === 0 ? '未进入Top3，优先卡位' : (worsening ? '排名下降，需复核' : '已占位，持续守位');
-        const judgmentClass = slots === 0 || worsening ? 'negative' : 'positive';
-        return `<tr><td>${escapeHtml(row.keyword)}</td><td>${count(volumeOf(row))}</td><td>${rowRank(row) ? compactRank(rowRank(row)) : '—'}</td><td>${rankChangeHtml(row)}</td><td>${slots}个<br>${slotChangeHtml(row)}</td><td>${totalClick ? totalClick.toFixed(1) + '%' : '—'}</td><td>${totalConversion ? totalConversion.toFixed(1) + '%' : '—'}</td><td><span class="${judgmentClass}">${judgment}</span></td></tr>`;
-      }).join('') : '<tr><td colspan="8" class="placeholder">当前月份未上传 ABA 搜索结果</td></tr>';
-    }
   }
 
   function renderOpportunity(data) {
