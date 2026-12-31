@@ -553,7 +553,7 @@
       style.id = 'submodel-analysis-style';
       style.textContent = `
         .submodel-analysis .head{margin-bottom:14px}.submodel-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-        .submodel-summary{margin:0 0 12px;border-left:0;border:1px solid #c8dcf6;background:#eef6ff;font-size:15px}
+        .submodel-summary{margin:0 0 12px;border-left:0;border:1px solid #c8dcf6;background:#eef6ff;font-size:15px}.submodel-summary-lines{display:grid;gap:5px}.submodel-summary-line{line-height:1.55}.submodel-summary-line b{color:#173f73}
         .submodel-grid{display:grid;grid-template-columns:1.2fr .8fr;gap:14px;margin-bottom:14px}.submodel-mini{border:1px solid var(--line);border-radius:10px;padding:13px;background:#fbfdff}
         .submodel-mini h3{margin:0 0 10px;font-size:14px;color:#173f73}.submodel-bar-row{display:grid;grid-template-columns:minmax(150px,1.1fr) 1fr 115px;gap:10px;align-items:center;margin:10px 0}
         .submodel-bar-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.submodel-bar-track{height:13px;background:#eaf0f6;border-radius:99px;overflow:hidden}.submodel-bar-fill{height:100%;background:linear-gradient(90deg,#9fb8ee,#3267d6);border-radius:99px}.submodel-bar-value{text-align:right;color:#40536b;font-size:12px;font-weight:700}
@@ -628,10 +628,22 @@
     const top = groups[0];
     const topShare = totalMarketSales > 0 ? top.market_sales / totalMarketSales : 0;
     const topKmShare = top.market_sales > 0 ? top.km_sales / top.market_sales : null;
-    summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} · ${escapeHtml(definition.label)}：</b>共 ${count(groups.length)} 个分组。销售额最大的分组为 <strong>${escapeHtml(top.name)}</strong>，市场销售额 <strong>${money(top.market_sales)}</strong>，结构占比 <strong>${percent(topShare)}</strong>${topKmShare == null ? '' : `，KM销售额市占 <strong>${percent(topKmShare)}</strong>`}。`;
+    const growthValue = (current, previous) => previous > 0 ? current / previous - 1 : null;
+    const allGroups = [...aggregateGroups(usableRows).values()].sort((a, b) => b.market_sales - a.market_sales);
+    const yoyCompareRows = rowsAtMonth(data.market, data.month ? `${Number(data.month.slice(0, 4)) - 1}-${data.month.slice(5, 7)}` : '').filter(row => keyOf(row));
+    const yoyCompareGroups = aggregateGroups(yoyCompareRows);
+    const growthRows = compareMap => allGroups
+      .map(row => ({ ...row, growth: growthValue(row.market_sales, compareMap.get(row.name)?.market_sales || 0) }))
+      .filter(row => row.growth != null);
+    const momGrowthRows = growthRows(compareGroups);
+    const yoyGrowthRows = growthRows(yoyCompareGroups);
+    const topMarketText = allGroups.slice(0, 3).map(row => escapeHtml(row.name)).join(' > ') || '待补充';
+    const momTopText = momGrowthRows.filter(row => row.growth > 0).sort((a, b) => b.growth - a.growth).slice(0, 2).map(row => escapeHtml(row.name)).join(' > ') || '待补充';
+    const yoyDownText = yoyGrowthRows.filter(row => row.growth < 0).sort((a, b) => a.growth - b.growth).slice(0, 3).map(row => escapeHtml(row.name)).join(' > ') || '待补充';
+    const summaryNoun = state.submodelDimension === 'vehicle' ? '车型' : '价格段';
+    summary.innerHTML = `<div class="submodel-summary-lines"><div class="submodel-summary-line"><b>${escapeHtml(data.month || '当前月份')} · ${escapeHtml(definition.label)}：</b>共 ${count(allGroups.length)} 个分组。销售额最大的分组为 <strong>${escapeHtml(top.name)}</strong>，市场销售额 <strong>${money(top.market_sales)}</strong>，结构占比 <strong>${percent(topShare)}</strong>${topKmShare == null ? '' : `，KM销售额市占 <strong>${percent(topKmShare)}</strong>`}。</div><div class="submodel-summary-line"><b>市场销售额排名前三${summaryNoun}：</b>${topMarketText}</div><div class="submodel-summary-line"><b>市场销售额环比上涨 Top2 ${summaryNoun}：</b>${momTopText}</div><div class="submodel-summary-line"><b>市场销售额同比下降 Top3 ${summaryNoun}：</b>${yoyDownText}</div></div>`;
     const maxSales = Math.max(...groups.slice(0, 8).map(row => row.market_sales), 1);
     bars.innerHTML = groups.slice(0, 8).map(row => `<div class="submodel-bar-row"><div class="submodel-bar-label" title="${escapeHtml(row.name)}">${escapeHtml(row.name)}</div><div class="submodel-bar-track"><div class="submodel-bar-fill" style="width:${Math.max(2, row.market_sales / maxSales * 100).toFixed(1)}%"></div></div><div class="submodel-bar-value">${money(row.market_sales)} · ${totalMarketSales ? percent(row.market_sales / totalMarketSales) : '—'}</div></div>`).join('');
-    const growthValue = (current, previous) => previous > 0 ? current / previous - 1 : null;
     const growthHtml = value => value == null ? '<span>—</span>' : `<span class="${value >= 0 ? 'positive' : 'negative'}">${value >= 0 ? '+' : ''}${(value * 100).toFixed(1)}%</span>`;
     const pointHtml = value => value == null ? '<span>—</span>' : `<span class="${value >= 0 ? 'positive' : 'negative'}">${value >= 0 ? '+' : ''}${(value * 100).toFixed(1)}个百分点</span>`;
     const judgement = (marketGrowth, shareDelta) => {
