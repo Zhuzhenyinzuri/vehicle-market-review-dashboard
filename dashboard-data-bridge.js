@@ -1340,7 +1340,7 @@
     const skuCounts = groupCounts(complaints, complaintSku);
     const skuTotal = complaints.length || 1;
     const skuRowsTop = [...skuCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
-    const trendMonths = [...new Set(data.complaints.map(monthOf).filter(Boolean))].sort().slice(-18);
+    const trendMonths = [...new Set(data.complaints.map(monthOf).filter(Boolean))].sort().slice(-13);
     const trendCounts = trendMonths.map(month => rowsAtMonth(data.complaints, month).length);
     const trendMax = Math.max(...trendCounts, 1);
     const trendChart = trendMonths.length ? (() => {
@@ -1452,6 +1452,12 @@
   }
 
   function renderRefundAnalysis(data) {
+    if (!document.getElementById('refundAnalysisPolish')) {
+      const style = document.createElement('style');
+      style.id = 'refundAnalysisPolish';
+      style.textContent = '.refund-category-tabs{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 12px;padding:4px 0}.refund-category-tabs::before{content:"三级品类筛选";color:var(--muted);font-size:12px;font-weight:700;margin-right:3px}.segmented-button{border:1px solid #cbd8e6;border-radius:999px;padding:7px 13px;background:#fff;color:#40536b;cursor:pointer;font-weight:650}.segmented-button.active{background:#173f73;border-color:#173f73;color:#fff}.refund-detail-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 14px}.refund-detail-item{padding:10px 12px;border:1px solid #d9e4ef;border-radius:9px;background:#f8fbff;min-width:0}.refund-detail-item span{display:block;color:#718096;font-size:11px}.refund-detail-item b{display:block;margin-top:4px;color:#173f73;font-size:13px;line-height:1.35}@media(max-width:720px){.refund-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}';
+      document.head.appendChild(style);
+    }
     const marketRows = rowsAtMonth(data.market, data.month).filter(row => number(row.km_sales) > 0);
     if (!marketRows.length) return;
     const yoyMonth = compareMonth(data.month, 'yoy');
@@ -1545,7 +1551,7 @@
       const topSku = topSkus[0]?.sku || '待匹配';
       const topSkuRefund = topSkus[0]?.refund || 0;
       const topSkuRate = topSkus[0] ? rateOf(topSkus[0]) : null;
-      const trendMonths = [...new Set(data.market.map(monthOf).filter(Boolean))].sort().slice(-18);
+      const trendMonths = [...new Set(data.market.map(monthOf).filter(Boolean))].sort().slice(-13);
       const trendValues = trendMonths.map(month => {
         const groups = groupCategory(rowsAtMonth(data.market, month).filter(row => number(row.km_sales) > 0));
         const item = selectedName ? groups.get(selectedName) : totalOf(groups);
@@ -1591,7 +1597,7 @@
       const complaintChange = priorRefundComplaints.length ? changeText(selectedComplaintRows.length || refundComplaints.length, selectedPriorComplaintRows.length || priorRefundComplaints.length) : '—';
       const topReasonPrior = selectedPriorLabels.get(topReason) || 0;
       const detail = `<div class="refund-detail-grid"><div class="refund-detail-item"><span>当前三级品类</span><b>${escapeHtml(selectedName || '三级品类合计')}</b></div><div class="refund-detail-item"><span>${escapeHtml(priorPeriodText)}</span><b>${money(selectedPriorTotal.refund)} · ${priorRate == null ? '待补充' : percent(priorRate)}</b></div><div class="refund-detail-item"><span>${escapeHtml(currentPeriodText)}</span><b>${money(selectedTotal.refund)} · ${currentRate == null ? '待补充' : percent(currentRate)}</b></div><div class="refund-detail-item"><span>同比与首要原因</span><b>${escapeHtml(refundChange)} · ${escapeHtml(topReason)} ${topReasonPrior ? changeText(topReasonCount, topReasonPrior) : '新增'}</b></div></div>`;
-      const title = `${escapeHtml(yoyMonth || '去年同期')}—${escapeHtml(data.month || '当前月份')}退款趋势`;
+      const title = `近13个月退款趋势（${escapeHtml(trendMonths[0] || yoyMonth || '—')}—${escapeHtml(data.month || '当前月份')}）`;
       const insight = `退款金额 ${money(selectedTotal.refund)}，退款率 ${currentRate == null ? '待补充' : percent(currentRate)}，同比 ${escapeHtml(refundChange)}；${escapeHtml(topReason)}占退款/售后标签 ${selectedComplaintRows.length ? (topReasonCount / labelTotal * 100).toFixed(1) : '0.0'}%。`;
       const trouble = `${escapeHtml(topReason)}是首要退款原因，重点 SKU ${escapeHtml(topSku)} 退款 ${money(topSkuRefund)}${topSkuRate == null ? '' : `，退款率 ${percent(topSkuRate)}`}。`;
       const action = `优先复核退款金额 TOP10 SKU，按退款原因拆分运营可控项与产品问题，检查适配声明、安装说明、质量和 Listing 表达。`;
