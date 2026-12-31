@@ -1557,7 +1557,7 @@
       const skuMap = new Map();
       selectedRows.forEach(row => {
         const asin = text(row.asin).toUpperCase();
-        const sku = systemSkuByAsin.get(asin) || '待匹配';
+        const sku = text(row.system_sku || row.sku || row.platform_sku) || systemSkuByAsin.get(asin) || '待匹配';
         const item = skuMap.get(sku) || { sku, asin, sales: 0, refund: 0, units: 0, labels: new Map() };
         item.sales += number(row.km_sales);
         item.refund += number(row.km_refund_amount);
