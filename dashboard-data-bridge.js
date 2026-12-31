@@ -1158,6 +1158,7 @@
     const rows = [...grouped.values()].sort((a, b) => number(b.search_volume) - number(a.search_volume));
     const summary = document.getElementById('opportunitySummary');
     const growthValue = (row, window) => {
+      if (!row) return null;
       const raw = window === 90 ? (row.trend_90d ?? row.search_volume_growth) : row.trend_180d;
       if (raw === null || raw === undefined || raw === '') return null;
       if (typeof raw === 'string' && raw.includes('%')) return Number.parseFloat(raw) / 100;
@@ -1195,11 +1196,38 @@
     }
     const renderRows = target => {
       if (!target) return;
-      if (!rows.length) {
-        target.innerHTML = '<tr><td colspan="8" class="placeholder">未上传商机探测数据</td></tr>';
-        return;
-      }
-      target.innerHTML = rows.slice(0, 60).map(row => `<tr><td>${escapeHtml(row.vehicle_level || '未分类')}</td><td>${escapeHtml(row.keyword)}</td><td>${count(row.search_volume)}</td><td>${trendHtml(growthValue(row, 90))}</td><td>${trendHtml(growthValue(row, 180))}</td><td>${row.keyword_type === '品牌词' ? '是' : '否'}</td><td>${escapeHtml(row.opportunity_level || (growthValue(row, 90) > 0 ? '增长机会' : '待判断'))}</td></tr>`).join('');
+      const registry = typeof window.getVehicleRegistryModels === 'function'
+        ? window.getVehicleRegistryModels()
+        : (typeof vehicles !== 'undefined' ? vehicles : []);
+      const profiles = [
+        { match: ['rzr'], keyword: 'rzr accessories', brands: ['rzr', 'KEMIMOTO'] },
+        { match: ['ranger'], keyword: 'ranger accessories', brands: ['ranger', 'KEMIMOTO'] },
+        { match: ['general'], keyword: 'general accessories', brands: ['general', 'KEMIMOTO'] },
+        { match: ['talon'], keyword: 'talon accessories', brands: ['talon', 'KEMIMOTO'] },
+        { match: ['pioneer'], keyword: 'pioneer accessories', brands: ['pioneer', 'KEMIMOTO'] },
+        { match: ['uforce'], keyword: 'uforce accessories', brands: ['uforce', 'KEMIMOTO'] },
+        { match: ['zforce'], keyword: 'zforce accessories', brands: ['zforce', 'KEMIMOTO'] }
+      ];
+      const normalize = value => text(value).toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const profileFor = model => {
+        const normalized = normalize(model?.name || model?.id);
+        return profiles.find(item => item.match.some(alias => normalized.includes(alias))) || null;
+      };
+      const findKeywordRow = keyword => rows.find(row => text(row.keyword).toLowerCase() === keyword.toLowerCase());
+      const formatKeywordMetric = row => row ? count(row.search_volume) : '<span class="placeholder">待补充</span>';
+      const profileRows = registry.map(model => {
+        const profile = profileFor(model);
+        if (!profile) return `<tr data-vehicle-id="${escapeHtml(model.id || '')}"><td><b>${escapeHtml(model.name || '未命名车型')}</b></td><td class="placeholder">二级车型词待补充</td><td class="placeholder">品牌词待补充</td><td class="placeholder">待补充</td><td class="placeholder">待补充</td><td class="placeholder">待补充</td><td class="placeholder">待补充</td><td><span class="status">待判断</span></td></tr>`;
+        const keywordRow = findKeywordRow(profile.keyword);
+        const brandRows = profile.brands.map(brand => rows.find(row => text(row.keyword).toLowerCase() === brand.toLowerCase() && text(row.keyword_type) === '品牌词'));
+        const brandText = profile.brands.map(brand => `<span class="brand-chip">${escapeHtml(brand)}</span>`).join(' ');
+        const status = keywordRow || brandRows.some(Boolean) ? '已匹配部分关键词' : '待补充对应关键词';
+        const judgment = keywordRow ? (growthValue(keywordRow, 90) > 0 ? '增长机会' : '待判断') : '待补充';
+        return `<tr data-vehicle-id="${escapeHtml(model.id || '')}" data-name="${escapeHtml(model.name || '').toLowerCase()}"><td><b>${escapeHtml(model.name || '未命名车型')}</b></td><td><b>${escapeHtml(profile.keyword)}</b></td><td>${brandText}</td><td>${formatKeywordMetric(keywordRow)}</td><td>${trendHtml(growthValue(keywordRow, 90))}</td><td>${trendHtml(growthValue(keywordRow, 180))}</td><td>${status}</td><td><span class="status">${judgment}</span></td></tr>`;
+      });
+      target.innerHTML = profileRows.length
+        ? profileRows.join('')
+        : '<tr><td colspan="8" class="placeholder">未配置车型关键词</td></tr>';
     };
     const abaByKeyword = new Map(rowsAtMonth(data.aba, data.month).map(row => [text(row.keyword).toLowerCase(), row]));
     const valueOr = (value, fallback) => value === null || value === undefined || value === '' ? fallback : value;
@@ -1224,7 +1252,7 @@
         }).join('');
       }
     }
-    renderRows(document.getElementById('detectorRows'));
+    // 总览商机表按车型配置展示。当前详情页只加载当前车型数据，不能把同一批数据套用到全部车型行。
   }
   function renderFbt(data) {
     const vehicleName = text(data.vehicleName || '当前车型');
