@@ -363,6 +363,7 @@
     const usable = hasAggregateRow ? remainder : current;
     return {
       sales: sum(usable, 'sales'),
+      netSales: sum(usable, 'net_sales'),
       units: sum(usable, 'units'),
       traffic: sum(usable, 'traffic'),
       adSpend: sum(usable, 'ad_spend'),
@@ -509,8 +510,8 @@
     const shareText = salesShare == null ? '份额待补充' : salesShare > 1 ? 'KM销售汇总超过市场汇总，请复核2B文件是否包含合计行或跨月份数据' : `KM销售额市占 ${percent(salesShare)}`;
     const aggregateNote = km.excludedAggregateRows.length ? ` 已排除 ${km.excludedAggregateRows.length} 条疑似合计行。` : '';
     if (conclusions[0]) conclusions[0].lastChild.textContent = `本月市场销售额 ${money(market.sales)}，KM销售额 ${money(km.sales)}，${shareText}。${aggregateNote}`;
-    if (conclusions[1]) conclusions[1].lastChild.textContent = km.sales
-      ? `优先复核广告费率 ${percent(km.adSpend / km.sales)} 和退款率 ${percent(km.refundAmount / km.sales)}，再结合品类覆盖判断增长机会。`
+    if (conclusions[1]) conclusions[1].lastChild.textContent = km.netSales
+      ? `优先复核广告费率 ${percent(km.adSpend / km.netSales)} 和退款率 ${percent(km.refundAmount / km.sales)}，再结合品类覆盖判断增长机会。`
       : 'KM销售数据尚未形成有效汇总，请检查 2B 数据范围。';
 
     renderTrend(data);
@@ -705,10 +706,10 @@
     const cumulativeSalesProgress = cumulativeBudgetProgress(data, data.month, 'sales', 'sales');
     const cumulativeProfitProgress = cumulativeBudgetProgress(data, data.month, 'profit', 'profit');
     const priorKm = aggregateKm(data.km, previousMonth(data.month));
-    const profitRate = km.sales ? km.profit / km.sales : null;
-    const priorProfitRate = priorKm.sales ? priorKm.profit / priorKm.sales : null;
-    const adRate = km.sales ? km.adSpend / km.sales : null;
-    const priorAdRate = priorKm.sales ? priorKm.adSpend / priorKm.sales : null;
+    const profitRate = km.netSales ? km.profit / km.netSales : null;
+    const priorProfitRate = priorKm.netSales ? priorKm.profit / priorKm.netSales : null;
+    const adRate = km.netSales ? km.adSpend / km.netSales : null;
+    const priorAdRate = priorKm.netSales ? priorKm.adSpend / priorKm.netSales : null;
     const refundRate = km.sales ? km.refundAmount / km.sales : null;
     const priorRefundRate = priorKm.sales ? priorKm.refundAmount / priorKm.sales : null;
     const thresholdCell = (value, target) => value == null ? '<span>待补充</span>' : `<span class="${value >= target ? 'positive' : 'negative'}">${percent(value)}</span>`;
@@ -844,7 +845,7 @@
           ? changeHtml(currentShare, priorShare, 'up', true)
           : '<span>—</span>';
         const profitRate = row.km_sales ? percent(row.km_profit / row.km_net_sales) : '待补充';
-        const adRate = row.km_sales > 0 && row.km_ad_spend > 0 ? percent(row.km_ad_spend / row.km_sales) : '待补充';
+        const adRate = row.km_net_sales > 0 && row.km_ad_spend > 0 ? percent(row.km_ad_spend / row.km_net_sales) : '待补充';
         const refundRate = row.km_sales ? percent(row.km_refund_amount / row.km_sales) : '待补充';
         const skuCount = new Set(row.asinRows.map(asin => text(asin).toUpperCase())).size;
         return `<tr><td>${escapeHtml(row.name)}</td><td>${money(row.market_sales)}</td><td>${marketYoy}</td><td>${money(row.km_sales)}</td><td>${currentShare != null ? percent(currentShare) : '待补充'}</td><td>${shareYoy}</td><td>${profitRate}</td><td>${adRate}</td><td>${refundRate}</td><td>${count(skuCount)}</td><td><span class="status positive">已接入</span></td></tr>`;
@@ -1008,8 +1009,8 @@
     const priorKm = aggregateKm(data.km, compareMonthValue);
     const currentCvr = km.conversionRate == null && km.traffic ? km.units / km.traffic : km.conversionRate;
     const priorCvr = priorKm.conversionRate == null && priorKm.traffic ? priorKm.units / priorKm.traffic : priorKm.conversionRate;
-    const currentAdRate = km.sales ? km.adSpend / km.sales : null;
-    const priorAdRate = priorKm.sales ? priorKm.adSpend / priorKm.sales : null;
+    const currentAdRate = km.netSales ? km.adSpend / km.netSales : null;
+    const priorAdRate = priorKm.netSales ? priorKm.adSpend / priorKm.netSales : null;
     const periodMode = document.getElementById('searchPeriodMode');
     const trafficSection = document.getElementById('trafficSummarySection');
     if (trafficSection && !trafficSection.querySelector('[data-traffic-period-toggle]')) {
@@ -1418,7 +1419,7 @@
       .map(row => {
         const asin = text(row.asin).toUpperCase();
         const refundRate = number(row.km_refund_amount) / Math.max(number(row.km_sales), 1);
-        const adRate = number(row.km_ad_spend) / Math.max(number(row.km_sales), 1);
+        const adRate = number(row.km_ad_spend) / Math.max(number(row.km_net_sales), 1);
         const complaintRows = complaintByAsin.get(asin) || [];
         const complaint = complaintRows[0];
         const labelCounts = new Map();
