@@ -309,10 +309,11 @@
         const priorShare = momTotalSales ? prior?.sales / momTotalSales : null;
         if (priorShare == null) return '<span>—</span>';
         const delta = row.salesShare - priorShare;
-        if (Math.abs(delta) < 0.0005) return '<span>不变</span>';
+        const roundedDelta = Math.round(Math.abs(delta * 100));
+        if (roundedDelta === 0) return '<span>不变</span>';
         const arrow = delta > 0 ? '↑' : '↓';
         const className = delta > 0 ? 'positive' : 'negative';
-        return `<span class="${className}">${arrow}${Math.abs(delta * 100).toFixed(0)}%</span>`;
+        return `<span class="${className}">${arrow}${roundedDelta}%</span>`;
       };
       const topFiveShareSummary = rows.slice(0, 5)
         .map(row => `${escapeHtml(row.brand)}（${Math.round(row.salesShare * 100)}%${brandShareTrend(row)}）`)
