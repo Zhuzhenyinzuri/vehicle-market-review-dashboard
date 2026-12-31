@@ -2,7 +2,7 @@
   const config = window.SUPABASE_CONFIG;
   if (!config) return;
 
-  const state = { loading: false, lastKey: '', timer: null, lastData: null, vehicleId: '', trendMetric: 'sales', brandPeriod: 'mom', searchPeriod: 'mom', categoryVehicleLevel: '', refundCategory: '', submodelDimension: 'vehicle', submodelPeriod: 'mom' };
+  const state = { loading: false, lastKey: '', timer: null, lastData: null, vehicleId: '', trendMetric: 'sales', brandPeriod: 'mom', searchPeriod: 'mom', categoryPeriod: 'mom', categoryVehicleLevel: '', refundCategory: '', submodelDimension: 'vehicle', submodelPeriod: 'mom' };
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
@@ -734,13 +734,21 @@
       : rows;
     const target = document.getElementById('categoryRows');
     const summary = document.getElementById('categorySummary');
+    const periodText = state.categoryPeriod === 'yoy' ? '同比' : '环比';
+    const periodButtons = document.querySelectorAll('[data-category-period]');
+    periodButtons.forEach(button => {
+      button.classList.toggle('active', button.dataset.categoryPeriod === state.categoryPeriod);
+      button.setAttribute('aria-pressed', button.dataset.categoryPeriod === state.categoryPeriod ? 'true' : 'false');
+    });
+    const categoryPeriodLabel = document.getElementById('categoryPeriodLabel');
+    if (categoryPeriodLabel) categoryPeriodLabel.textContent = `当前对比口径：${periodText}`;
     if (!target) return;
     if (!filteredRows.length) {
-      target.innerHTML = '<tr><td colspan="9" class="placeholder">当前月份没有可匹配的三级品类数据</td></tr>';
+      target.innerHTML = '<tr><td colspan="11" class="placeholder">当前月份没有可匹配的三级品类数据</td></tr>';
       if (summary) summary.innerHTML = '<b>品类数据状态：</b>无匹配。当前市场数据已接入，但没有识别到三级品类字段，请检查市场数据中的“三级品类”列。';
       return;
     }
-    const priorMonth = data.month ? `${Number(data.month.slice(0, 4)) - 1}-${data.month.slice(5, 7)}` : '';
+    const priorMonth = compareMonth(data.month, state.categoryPeriod);
     const priorMarketRows = rowsAtMonth(data.market, priorMonth).filter(row => row.category_name && (!state.categoryVehicleLevel || text(row.vehicle_level) === state.categoryVehicleLevel));
     const priorRows = priorMarketRows.length
       ? priorMarketRows
@@ -775,12 +783,41 @@
       groups.set(key, current);
     });
     const rankedGroups = [...groups.values()].sort((a, b) => b.km_sales - a.km_sales).slice(0, 30);
+    const marketRankedGroups = [...groups.values()].sort((a, b) => b.market_sales - a.market_sales);
     const top = rankedGroups[0];
     const opportunity = rankedGroups
       .filter(row => row.market_sales > 0 && (row.km_sales / row.market_sales) < 0.05)
       .sort((a, b) => b.market_sales - a.market_sales)[0];
+    const currentMarketTotal = marketRankedGroups.reduce((total, row) => total + row.market_sales, 0);
+    const compareMarketGroups = new Map();
+    priorRows.forEach(row => {
+      const key = text(row.category_name) || '未分类';
+      const current = compareMarketGroups.get(key) || { market_sales: 0 };
+      current.market_sales += number(row.market_sales);
+      compareMarketGroups.set(key, current);
+    });
+    const compareMarketTotal = [...compareMarketGroups.values()].reduce((total, row) => total + row.market_sales, 0);
+    const categoryShareTrend = row => {
+      const prior = compareMarketGroups.get(row.name);
+      const priorShare = compareMarketTotal ? prior?.market_sales / compareMarketTotal : null;
+      if (priorShare == null || currentMarketTotal <= 0) return '<span>—</span>';
+      const delta = row.market_sales / currentMarketTotal - priorShare;
+      const roundedDelta = Math.round(Math.abs(delta * 100));
+      if (roundedDelta === 0) return '<span>不变</span>';
+      const arrow = delta > 0 ? '↑' : '↓';
+      const className = delta > 0 ? 'positive' : 'negative';
+      return `<span class="${className}">${arrow}${roundedDelta}%</span>`;
+    };
+    const topCategorySummary = marketRankedGroups.slice(0, 8)
+      .map(row => `${escapeHtml(row.name)}（${currentMarketTotal ? Math.round(row.market_sales / currentMarketTotal * 100) : 0}%${categoryShareTrend(row)}）`)
+      .join(' > ') || '待补充';
     if (summary) {
-      summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} 品类结论：</b>${top ? `KM销售额最高的是 <strong>${escapeHtml(top.name)}</strong>，KM销售额 ${money(top.km_sales)}。` : ''}${opportunity ? ` 当前市场规模较大但KM市占偏低的品类是 <strong>${escapeHtml(opportunity.name)}</strong>，建议优先检查产品覆盖和Listing转化。` : ' 当前未识别到明显的低市占品类机会。'}`;
+      summary.innerHTML = `<b>${escapeHtml(data.month || '当前月份')} 品类结论：</b>当前对比口径为 <strong>${periodText}</strong>。${top ? `KM销售额最高的是 <strong>${escapeHtml(top.name)}</strong>，KM销售额 ${money(top.km_sales)}。` : ''}<div class="category-share-summary-line"><b>市场头部各品类销售额占比和${periodText}情况：</b>${topCategorySummary}</div>${opportunity ? `当前市场规模较大但KM市占偏低的品类是 <strong>${escapeHtml(opportunity.name)}</strong>，建议优先检查产品覆盖和Listing转化。` : '当前未识别到明显的低市占品类机会。'}`;
+    }
+    const headers = document.querySelectorAll('#tab-product table.table thead th');
+    if (headers.length >= 6) {
+      headers[2].textContent = `市场${periodText}`;
+      headers[5].textContent = `市占${periodText}变化`;
     }
     target.innerHTML = rankedGroups
       .map(row => {
@@ -1574,6 +1611,15 @@
       state.brandPeriod = brandButton.dataset.brandPeriod || 'mom';
       document.querySelectorAll('[data-brand-period]').forEach(button => button.classList.toggle('active', button === brandButton));
       if (state.lastData) renderBrandCompetition(state.lastData);
+    }
+    const categoryPeriodButton = event.target.closest('[data-category-period]');
+    if (categoryPeriodButton) {
+      state.categoryPeriod = categoryPeriodButton.dataset.categoryPeriod || 'mom';
+      document.querySelectorAll('[data-category-period]').forEach(button => {
+        button.classList.toggle('active', button === categoryPeriodButton);
+        button.setAttribute('aria-pressed', button === categoryPeriodButton ? 'true' : 'false');
+      });
+      if (state.lastData) renderCategories(state.lastData);
     }
     const refundCategoryButton = event.target.closest('[data-refund-category]');
     if (refundCategoryButton) {
