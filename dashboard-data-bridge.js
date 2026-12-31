@@ -938,6 +938,15 @@
   }
 
   function renderSearch(data) {
+    if (data.secondaryReady === false) {
+      const abaSummary = document.getElementById('abaSummary');
+      if (abaSummary) {
+        abaSummary.innerHTML = '<div class="aba-summary-grid"><div class="small"><b>搜索词总数</b><strong>加载中</strong></div><div class="small"><b>KM覆盖搜索词</b><strong>加载中</strong></div><div class="small"><b>KM Top1站位</b><strong>加载中</strong></div><div class="small"><b>未进入Top3</b><strong>加载中</strong></div></div><div class="aba-summary-text"><b>搜索排名趋势：</b>正在加载 ABA 搜索词数据，请稍候。</div><div class="aba-summary-text"><b>KM卡位建议：</b>等待搜索词和 Top3 商品数据返回。</div>';
+      }
+      const top3Body = document.querySelector('#tab-search .search-top3-table tbody');
+      if (top3Body) top3Body.innerHTML = '<tr><td colspan="9" class="placeholder">正在加载 ABA 搜索词与 Top3 商品数据…</td></tr>';
+      return;
+    }
     const opportunities = rowsAtMonth(data.opportunity, data.month);
     const abaRows = rowsAtMonth(data.aba, data.month);
     const km = aggregateKm(data.km, data.month);
@@ -1481,7 +1490,7 @@
         fetchTable('budget_targets', 'select=*&vehicle_id=eq.' + vehicle.id + '&sku=eq.%E5%90%88%E8%AE%A1&order=data_month.desc,id.asc')
       ]);
       const coreGet = index => coreSets[index].status === 'fulfilled' ? coreSets[index].value : [];
-      const data = { vehicleName: vehicle.name, market: coreGet(0), km: coreGet(1), budget: coreGet(2), category: [], vehicleShare: [], aba: [], opportunity: [], fbt: [], complaints: [] };
+      const data = { vehicleName: vehicle.name, market: coreGet(0), km: coreGet(1), budget: coreGet(2), category: [], vehicleShare: [], aba: [], opportunity: [], fbt: [], complaints: [], secondaryReady: false };
       const coreMonth = latestMonth([data.market, data.km]);
       data.month = coreMonth;
       state.lastData = data;
@@ -1511,6 +1520,7 @@
       data.opportunity = secondaryGet(4);
       data.fbt = secondaryGet(5);
       data.complaints = secondaryGet(6);
+      data.secondaryReady = true;
       const month = latestMonth([data.market].filter(group => group.length).concat([data.km, data.budget, data.category, data.vehicleShare, data.aba, data.opportunity, data.fbt, data.complaints]));
       const key = vehicle.id + ':' + month + ':' + data.market.length + ':' + data.km.length;
       if (state.lastKey === key) return;
