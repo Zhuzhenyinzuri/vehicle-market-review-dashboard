@@ -1327,11 +1327,11 @@
         const coverageSentence = coverageRate == null
           ? '关联覆盖率待补充'
           : `关联覆盖率为 <strong>${percent(coverageRate)}</strong>${coverageTargetRate == null ? '' : `，年度目标 ${percent(coverageTargetRate)}，目标差距 <span class="${gapClass(coverageRate, coverageTargetRate)}">${gapText(coverageRate, coverageTargetRate)}</span>`}`;
-        const action = coverageRate != null && purchaseRate != null && coverageRate < 0.5 && purchaseRate < 0.05
+        const action = coverageRate != null && coverageTargetRate != null && coverageRate < coverageTargetRate
           ? '当前优先动作是扩大高销量 ASIN 的 FBT覆盖，并检查详情页关联推荐承接。'
-          : coverageRate != null && purchaseRate != null && coverageRate >= 0.5 && purchaseRate < 0.05
-            ? '当前已有一定 FBT覆盖，但关联购买转化偏低，优先检查组合匹配、价格和详情页推荐位置。'
-            : coverageRate != null && purchaseRate != null && coverageRate >= 0.5 && purchaseRate >= 0.05
+          : purchaseRate != null && purchaseTargetRate != null && purchaseRate < purchaseTargetRate
+            ? '当前覆盖已达到目标，但关联购买率仍低于目标，优先检查组合匹配、价格和详情页推荐位置。'
+            : coverageRate != null && purchaseRate != null && (coverageTargetRate == null || coverageRate >= coverageTargetRate) && (purchaseTargetRate == null || purchaseRate >= purchaseTargetRate)
               ? '当前 FBT关联链路已形成，建议固化高频组合并复制到相近子车型。'
               : '当前先补齐覆盖率和购买率数据，再判断具体经营动作。';
         conclusion.innerHTML = `<b>${vehicleLabel} FBT经营结论</b><p>${purchaseSentence}。${coverageSentence}。</p><p>${action}</p>`;
