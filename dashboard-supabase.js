@@ -50,8 +50,9 @@
     const grouped = new Map();
     rows.filter(row => monthOf(row) === month).forEach(row => {
       const id = row.vehicle_id;
-      const current = grouped.get(id) || { sales: 0, units: 0, traffic: 0, adSpend: 0, refundAmount: 0, profit: 0, rows: 0 };
+      const current = grouped.get(id) || { sales: 0, netSales: 0, units: 0, traffic: 0, adSpend: 0, refundAmount: 0, profit: 0, rows: 0 };
       current.sales += number(row[fieldMap.sales]);
+      current.netSales += number(row[fieldMap.netSales]);
       current.units += number(row[fieldMap.units]);
       current.traffic += number(row[fieldMap.traffic]);
       current.adSpend += number(row[fieldMap.adSpend]);
@@ -181,16 +182,17 @@
     body.innerHTML = stats.map(({ model, km: current }) => {
       const previous = allKm.filter(row => row.vehicle_id === model.id && monthOf(row) === previousMonth);
       const previousSales = sumRows(previous, 'sales');
+      const previousNetSales = sumRows(previous, 'net_sales');
       const previousProfit = sumRows(previous, 'profit');
       const previousAd = sumRows(previous, 'ad_spend');
       const previousRefund = sumRows(previous, 'refund_amount');
       const monthBudget = budgetTotals(budgets, model.id, month, false);
       const ytdBudget = budgetTotals(budgets, model.id, month, true);
       const ytdKm = allKm.filter(row => row.vehicle_id === model.id && monthOf(row).startsWith(year) && monthOf(row) <= month);
-      const currentProfitRate = current.sales ? current.profit / current.sales : null;
-      const previousProfitRate = previousSales ? previousProfit / previousSales : 0;
-      const currentAdRate = current.sales ? current.adSpend / current.sales : null;
-      const previousAdRate = previousSales ? previousAd / previousSales : 0;
+      const currentProfitRate = current.netSales ? current.profit / current.netSales : null;
+      const previousProfitRate = previousNetSales ? previousProfit / previousNetSales : 0;
+      const currentAdRate = current.netSales ? current.adSpend / current.netSales : null;
+      const previousAdRate = previousNetSales ? previousAd / previousNetSales : 0;
       const currentRefundRate = current.sales ? current.refundAmount / current.sales : null;
       const previousRefundRate = previousSales ? previousRefund / previousSales : 0;
       const salesCompletion = monthBudget.sales ? pct(current.sales / monthBudget.sales) : '待补充';
@@ -286,8 +288,8 @@
     const month = months[0];
     if (!month || !models.length) return;
     const previousMonth = months.find(value => value < month) || '';
-    const marketById = aggregate(market, month, { sales: 'market_sales', units: 'market_units', traffic: '', adSpend: '', refundAmount: '', profit: '' });
-    const kmById = aggregate(km, month, { sales: 'sales', units: 'units', traffic: 'traffic', adSpend: 'ad_spend', refundAmount: 'refund_amount', profit: 'profit' });
+    const marketById = aggregate(market, month, { sales: 'market_sales', netSales: '', units: 'market_units', traffic: '', adSpend: '', refundAmount: '', profit: '' });
+    const kmById = aggregate(km, month, { sales: 'sales', netSales: 'net_sales', units: 'units', traffic: 'traffic', adSpend: 'ad_spend', refundAmount: 'refund_amount', profit: 'profit' });
     const stats = models.map(model => ({
       model,
       market: marketById.get(model.id) || { sales: 0, units: 0, rows: 0 },
@@ -297,8 +299,8 @@
     const totalKm = stats.reduce((sum, row) => sum + row.km.sales, 0);
     const totalMarketUnits = stats.reduce((sum, row) => sum + row.market.units, 0);
     const totalKmUnits = stats.reduce((sum, row) => sum + row.km.units, 0);
-    const previousMarket = aggregate(market, previousMonth, { sales: 'market_sales', units: 'market_units', traffic: '', adSpend: '', refundAmount: '', profit: '' });
-    const previousKm = aggregate(km, previousMonth, { sales: 'sales', units: 'units', traffic: 'traffic', adSpend: 'ad_spend', refundAmount: 'refund_amount', profit: 'profit' });
+    const previousMarket = aggregate(market, previousMonth, { sales: 'market_sales', netSales: '', units: 'market_units', traffic: '', adSpend: '', refundAmount: '', profit: '' });
+    const previousKm = aggregate(km, previousMonth, { sales: 'sales', netSales: 'net_sales', units: 'units', traffic: 'traffic', adSpend: 'ad_spend', refundAmount: 'refund_amount', profit: 'profit' });
     const previousMarketSales = [...previousMarket.values()].reduce((sum, row) => sum + row.sales, 0);
     const previousMarketUnits = [...previousMarket.values()].reduce((sum, row) => sum + row.units, 0);
     const previousKmSales = [...previousKm.values()].reduce((sum, row) => sum + row.sales, 0);
