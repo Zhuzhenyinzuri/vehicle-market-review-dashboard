@@ -674,15 +674,32 @@
       }));
     }
     if (state.submodelDimension === 'product' || state.submodelDimension === 'category') state.submodelDimension = 'vehicle';
+    const priceBandFromUnitPrice = value => {
+      const price = number(value);
+      if (!(price > 0)) return '';
+      if (price < 20) return '0-20';
+      if (price < 40) return '20-40';
+      if (price < 60) return '40-60';
+      if (price < 80) return '60-80';
+      if (price < 100) return '80-100';
+      if (price < 140) return '100-140';
+      if (price < 160) return '140-160';
+      return '160+';
+    };
     const definitions = {
       vehicle: { label: '子车型 / 年款', fields: ['vehicle_level', 'model_year'], fallback: true },
       price: { label: '价格段', fields: ['price_band', 'price_range', 'price_segment'] },
     };
     const definition = definitions[state.submodelDimension] || definitions.vehicle;
     const fieldValue = (row, fields) => fields.map(field => text(row?.[field])).find(Boolean) || '';
+    const priceValue = row => fieldValue(row, definition.fields) || (
+      state.submodelDimension === 'price'
+        ? priceBandFromUnitPrice(number(row?.market_sales) / number(row?.market_units))
+        : ''
+    );
     const keyOf = row => {
       if (state.submodelDimension === 'vehicle') return [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ');
-      return fieldValue(row, definition.fields);
+      return priceValue(row);
     };
     const currentRows = rowsAtMonth(data.market, data.month).filter(row => {
       const submodel = [text(row.vehicle_level), text(row.model_year)].filter(Boolean).join(' / ');
@@ -699,7 +716,7 @@
     if (!body || !summary || !bars || !insight) return;
     if (!usableRows.length) {
       const fieldHint = definition.fields.join('、');
-      summary.innerHTML = `<b>${escapeHtml(definition.label)}</b>当前月份没有可用数据。请在市场数据上传中提供字段：${escapeHtml(fieldHint)}。`;
+      summary.innerHTML = `<b>${escapeHtml(definition.label)}</b>当前月份没有可用数据。请在市场数据上传中提供字段：${escapeHtml(fieldHint)}，或确保市场销售额和市场销量已填报。`;
       bars.innerHTML = '<div class="placeholder">暂无该维度结构数据</div>';
       insight.className = 'submodel-insight watch';
       insight.textContent = '该维度尚未接入，页面保留空态，不使用其他字段替代。';
@@ -777,6 +794,10 @@
     if (periodLabel) periodLabel.textContent = `当前对比口径：${periodText}`;
     section.querySelectorAll('[data-submodel-period]').forEach(item => item.setAttribute('aria-pressed', item.dataset.submodelPeriod === state.submodelPeriod ? 'true' : 'false'));
     section.querySelectorAll('[data-submodel-period-heading]').forEach(element => { element.textContent = periodText; });
+    const method = section.querySelector('.submodel-method');
+    if (method) method.textContent = state.submodelDimension === 'price'
+      ? '价格段优先读取上传字段。历史批次缺少价格段字段时，按市场销售额 ÷ 市场销量自动归入 0-20、20-40、40-60、60-80、80-100、100-140、140-160、160+。市场增长和 KM 增长按当前月份与对比月份计算。绿色表示指标变好，红色表示指标变差，缺少对比月份时显示“—”。'
+      : '市场增长和 KM 增长按当前月份与对比月份计算。市占 = KM销售额 ÷ 市场销售额。绿色表示指标变好，红色表示指标变差，缺少对比月份时显示“—”。三级品类经营明细请在“产品与品类”页面查看。';
   }
 
   function renderBudget(data) {
