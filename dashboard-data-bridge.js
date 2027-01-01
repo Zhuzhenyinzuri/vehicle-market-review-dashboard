@@ -1740,6 +1740,55 @@
       cards[1].querySelectorAll('.item')[0]?.querySelector('b')?.replaceChildren(document.createTextNode('风险：' + (complaints[0].complaint_type || '客诉')));
       cards[1].querySelectorAll('.item')[0]?.querySelector('span')?.replaceChildren(document.createTextNode(complaints[0].complaint_text || '待补充'));
     }
+
+    const actionRows = document.getElementById('actionFollowupRows');
+    if (!actionRows) return;
+    const trendValue = row => {
+      const raw = row?.trend_90d ?? row?.search_volume_growth;
+      if (raw === null || raw === undefined || raw === '') return null;
+      if (typeof raw === 'string' && raw.includes('%')) return Number.parseFloat(raw) / 100;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) ? parsed : null;
+    };
+    const trendLabel = value => value == null ? '趋势待补充' : `近90天${value >= 0 ? '增长' : '下降'}${Math.abs(value * 100).toFixed(2)}%`;
+    const actionRowsData = [];
+    const topOpportunity = opportunities[0];
+    if (topOpportunity) {
+      const trend = trendValue(topOpportunity);
+      const isGrowth = trend == null || trend >= 0;
+      actionRowsData.push({
+        priority: isGrowth ? 'P1' : 'P0',
+        source: '商机探测器',
+        issue: `搜索词机会：${text(topOpportunity.keyword) || '待补充'}`,
+        evidence: `搜索量 ${count(topOpportunity.search_volume)}，${trendLabel(trend)}。`,
+        action: isGrowth
+          ? '评估对应产品覆盖，补齐标题/关键词和广告承接，形成商品卡位。'
+          : '复核需求收缩原因，降低低效投入并保留必要的核心词卡位。',
+        owner: '车型负责人',
+        deadline: '下月复盘前',
+        target: isGrowth ? '搜索排名与转化改善' : '控制投入并稳定核心词排名',
+        status: '未开始',
+        review: '待复盘'
+      });
+    }
+    const topComplaint = complaints[0];
+    if (topComplaint) {
+      actionRowsData.push({
+        priority: 'P0',
+        source: '客诉与退款',
+        issue: `重点风险：${text(topComplaint.complaint_type) || '客诉问题'}`,
+        evidence: text(topComplaint.complaint_text) || '当前月份存在客诉记录。',
+        action: '按客诉二级标签拆解问题，优先核查适配、安装说明、质量和 Listing 表达。',
+        owner: '车型负责人',
+        deadline: '下月复盘前',
+        target: '重点原因占比下降',
+        status: '未开始',
+        review: '待复盘'
+      });
+    }
+    actionRows.innerHTML = actionRowsData.length
+      ? actionRowsData.map(item => `<tr><td><span class="status">${escapeHtml(item.priority)}</span></td><td>${escapeHtml(item.source)}</td><td><b>${escapeHtml(item.issue)}</b></td><td>${escapeHtml(item.evidence)}</td><td>${escapeHtml(item.action)}</td><td>${escapeHtml(item.owner)}</td><td>${escapeHtml(item.deadline)}</td><td>${escapeHtml(item.target)}</td><td><span class="status">${escapeHtml(item.status)}</span></td><td class="placeholder">${escapeHtml(item.review)}</td></tr>`).join('')
+      : `<tr><td colspan="10" class="placeholder">当前月份暂无可自动生成的机会或风险行动。</td></tr>`;
   }
 
   async function load() {
