@@ -1372,7 +1372,7 @@
         'purchase-rate': `${vehicleName} FBT关联购买率`,
         'coverage-rate': `${vehicleName} FBT关联覆盖率`,
         'purchase-count': `${vehicleName} 关联购买订单`,
-        'coverage-count': `${vehicleName} FBT覆盖ASIN数`
+        'coverage-count': `${vehicleName} 已确认FBT覆盖ASIN数`
       };
       element.textContent = labels[element.dataset.fbtLabel] || element.textContent;
     });
@@ -1432,7 +1432,9 @@
     const purchaseCountMeta = document.querySelector('[data-fbt-kpi-meta="purchase-count"]');
     if (purchaseCountMeta) purchaseCountMeta.innerHTML = `KM订单总数：${purchase ? count(purchase.main_order_count) : '待补充'}`;
     const coverageCountMeta = document.querySelector('[data-fbt-kpi-meta="coverage-count"]');
-    if (coverageCountMeta) coverageCountMeta.innerHTML = `KM ASIN总数：${coverage ? count(coverage.main_order_count) : '待补充'}`;
+    if (coverageCountMeta) coverageCountMeta.innerHTML = coverage
+      ? `KM ASIN总数：${count(coverage.main_order_count)}<br>该卡片为已确认有关联的 ASIN 数`
+      : 'KM ASIN总数：待补充';
     const trendTarget = document.getElementById('fbtTrendChart');
     if (trendTarget) {
       const trendBadge = trendTarget.closest('.fbt-trend-card')?.querySelector('.period-label');
@@ -1500,7 +1502,7 @@
         const confirmed = isCoverage ? row.related_item_count : row.purchase_count;
         const total = row.main_order_count;
         const label = isCoverage ? `${vehicleName} FBT关联覆盖率` : `${vehicleName} FBT关联购买率`;
-        const definition = isCoverage ? `${vehicleName} 已覆盖 KEMIMOTO ASIN / ${vehicleName} KEMIMOTO ASIN 总数` : `${vehicleName} 发生关联购买订单 / ${vehicleName} KM订单总数`;
+        const definition = isCoverage ? `${vehicleName} 已确认有关联的 KEMIMOTO ASIN / ${vehicleName} KEMIMOTO ASIN 总数` : `${vehicleName} 发生关联购买订单 / ${vehicleName} KM订单总数`;
         return `<tr><td>${label}</td><td>${definition}</td><td>${count(confirmed)}</td><td>${count(total)}</td><td>${percent(rateNumber(row.purchase_rate))}</td><td>${escapeHtml(row.notes || '已接入汇总指标')}</td><td><span class="status">已接入</span></td></tr>`;
       }).join('') : '<tr><td colspan="7" class="placeholder">当前月份没有 FBT 汇总数据</td></tr>';
     }
@@ -1512,7 +1514,7 @@
       return;
     }
     const coverageText = coverage
-      ? `${vehicleName} 市场数据按品牌 = KEMIMOTO 且包含 ASIN 作为主集合，共 ${count(coverage.main_order_count)} 个 ASIN。FBT采集已核实 ${collected == null ? '—' : count(collected)} 个，确认有关联 ${count(coverage.related_item_count)} 个。`
+      ? `${vehicleName} 市场数据按品牌 = KEMIMOTO 且包含 ASIN 作为主集合，共 ${count(coverage.main_order_count)} 个 ASIN。FBT采集已核实 ${collected == null ? '—' : count(collected)} 个，确认有关联 ${count(coverage.related_item_count)} 个。这里的 ${count(coverage.related_item_count)} 个是已确认覆盖的下限，不代表 KM 全部 ASIN 数。`
       : '未找到 FBT 覆盖率汇总记录。';
     const purchaseText = purchase
       ? `${vehicleName} KM订单使用平台 SKU 映射到 ASIN 后计算，关联订单 ${count(purchase.purchase_count)} / KM订单 ${count(purchase.main_order_count)}。${orderLines == null ? '' : `订单明细 ${count(orderLines)} 行，SKU匹配 ${count(matchedSkuLines ?? 0)} 行。`}`
@@ -1530,9 +1532,14 @@
       document.head.appendChild(style);
     }
     const marketRows = rowsAtMonth(data.market, data.month).filter(row => number(row.km_sales) > 0);
-    if (!marketRows.length) return;
+    const kmRowsCurrent = rowsAtMonth(data.km, data.month);
+    const marketEmbeddedSales = sum(marketRows, 'km_sales');
+    const marketEmbeddedRefund = sum(marketRows, 'km_refund_amount');
+    const useKmSummary = kmRowsCurrent.length > 0 && (marketEmbeddedSales <= 0 || marketEmbeddedRefund <= 0);
+    if (!marketRows.length && !kmRowsCurrent.length) return;
     const yoyMonth = compareMonth(data.month, 'yoy');
     const priorMarketRows = rowsAtMonth(data.market, yoyMonth).filter(row => number(row.km_sales) > 0);
+    const priorKmRows = rowsAtMonth(data.km, yoyMonth);
     const complaints = rowsAtMonth(data.complaints, data.month);
     const priorComplaints = rowsAtMonth(data.complaints, yoyMonth);
     const categoryName = row => text(row.category_name || row.product_name || row.category || '未分类');
@@ -1557,9 +1564,13 @@
       refund: total.refund + item.refund,
       units: total.units + item.units
     }), { sales: 0, refund: 0, units: 0 });
-    const currentTotal = totalOf(currentGroups);
-    const priorTotal = totalOf(priorGroups);
-    const rateOf = item => item.sales > 0 ? item.refund / item.sales : null;
+    const currentMarketTotal = totalOf(currentGroups);
+    const priorMarketTotal = totalOf(priorGroups);
+    const currentKmTotal = { sales: sum(kmRowsCurrent, 'sales'), refund: sum(kmRowsCurrent, 'refund_amount'), units: sum(kmRowsCurrent, 'units') };
+    const priorKmTotal = { sales: sum(priorKmRows, 'sales'), refund: sum(priorKmRows, 'refund_amount'), units: sum(priorKmRows, 'units') };
+    const currentTotal = useKmSummary ? currentKmTotal : currentMarketTotal;
+    const priorTotal = useKmSummary ? priorKmTotal : priorMarketTotal;
+    const rateOf = item => item && item.sales > 0 && (item.refund > 0 || !useKmSummary) ? item.refund / item.sales : null;
     const refundLabel = row => {
       const raw = text(row.complaint_secondary_label || row.secondary_label || row.complaint_text || row.complaint_type);
       const parts = raw.split('|').map(part => text(part)).filter(Boolean);
@@ -1584,7 +1595,7 @@
       const sku = text(row.system_sku || row.sku || row.platform_sku);
       if (asin && sku && !systemSkuByAsin.has(asin)) systemSkuByAsin.set(asin, sku);
     });
-    const displayGroups = [...currentGroups.values()].filter(item => item.name !== '未分类');
+    const displayGroups = useKmSummary ? [] : [...currentGroups.values()].filter(item => item.name !== '未分类');
     const topCategories = displayGroups.sort((a, b) => b.refund - a.refund).slice(0, 3);
     const categoryOptions = displayGroups.sort((a, b) => b.refund - a.refund).map(item => item.name);
     const render = selectedName => {
@@ -1607,7 +1618,7 @@
       selectedRows.forEach(row => {
         const asin = text(row.asin).toUpperCase();
         const sku = text(row.system_sku || row.sku || row.platform_sku) || systemSkuByAsin.get(asin) || (asin ? `ASIN ${asin}` : '待匹配');
-        const item = skuMap.get(sku) || { sku, asin, sales: 0, refund: 0, units: 0, labels: new Map() };
+        const item = skuMap.get(sku) || { sku, asin, sales: 0, refund: 0, units: 0, complaintCount: 0, labels: new Map() };
         item.sales += number(row.km_sales);
         item.refund += number(row.km_refund_amount);
         item.units += number(row.km_units);
@@ -1617,14 +1628,31 @@
         });
         skuMap.set(sku, item);
       });
-      const topSkus = [...skuMap.values()].filter(item => item.refund > 0).sort((a, b) => b.refund - a.refund).slice(0, 10);
+      selectedComplaintRows.forEach(complaint => {
+        const asin = text(complaint.asin).toUpperCase();
+        const sku = text(complaint.system_sku || complaint.sku || complaint.platform_sku) || systemSkuByAsin.get(asin) || (asin ? `ASIN ${asin}` : '待匹配');
+        const item = skuMap.get(sku) || { sku, asin, sales: 0, refund: 0, units: 0, complaintCount: 0, labels: new Map() };
+        item.complaintCount += 1;
+        const label = refundLabel(complaint);
+        item.labels.set(label, (item.labels.get(label) || 0) + 1);
+        skuMap.set(sku, item);
+      });
+      const topSkus = [...skuMap.values()]
+        .filter(item => item.refund > 0 || item.complaintCount > 0)
+        .sort((a, b) => b.refund - a.refund || b.complaintCount - a.complaintCount)
+        .slice(0, 10);
       const topReason = labelRows[0]?.[0] || '暂无退款原因';
       const topReasonCount = labelRows[0]?.[1] || 0;
       const topSku = topSkus[0]?.sku || '待匹配';
       const topSkuRefund = topSkus[0]?.refund || 0;
       const topSkuRate = topSkus[0] ? rateOf(topSkus[0]) : null;
-      const trendMonths = [...new Set(data.market.map(monthOf).filter(Boolean))].sort().slice(-13);
+      const trendMonths = [...new Set([...data.market, ...data.km].map(monthOf).filter(Boolean))].sort().slice(-13);
       const trendValues = trendMonths.map(month => {
+        if (useKmSummary) {
+          const monthlyKm = rowsAtMonth(data.km, month);
+          const sales = sum(monthlyKm, 'sales');
+          return sales > 0 ? sum(monthlyKm, 'refund_amount') / sales : null;
+        }
         const groups = groupCategory(rowsAtMonth(data.market, month).filter(row => number(row.km_sales) > 0));
         const item = selectedName ? groups.get(selectedName) : totalOf(groups);
         return rateOf(item || { sales: 0, refund: 0 });
@@ -1667,9 +1695,10 @@
         const topLabel = labelEntries[0]?.[0] || '暂无客诉原因';
         const complaintCount = labelEntries.reduce((total, [, value]) => total + value, 0);
         const complaintShare = labelTotal > 0 ? `${(complaintCount / labelTotal * 100).toFixed(1)}%` : '0.0%';
-        const refundRate = item.sales > 0 ? percent(item.refund / item.sales) : '—';
-        return `<tr><td><b>${escapeHtml(item.sku)}</b></td><td>${money(item.refund)}</td><td>${refundRate}</td><td>${escapeHtml(topLabel)}</td><td>${complaintShare}</td></tr>`;
-      }).join('') : '<tr><td colspan="5" class="placeholder">暂无可匹配的退款 SKU</td></tr>';
+        const refundRate = item.sales > 0 && item.refund > 0 ? percent(item.refund / item.sales) : '—';
+        const refundAmount = item.refund > 0 ? money(item.refund) : '—';
+        return `<tr><td><b>${escapeHtml(item.sku)}</b></td><td>${refundAmount}</td><td>${refundRate}</td><td>${count(item.complaintCount || 0)}</td><td>${escapeHtml(topLabel)}</td><td>${complaintShare}</td></tr>`;
+      }).join('') : '<tr><td colspan="6" class="placeholder">暂无可匹配的退款或客诉 SKU</td></tr>';
       const skuTotalRefund = selectedTotal.refund || 1;
       const currentPeriodText = selectedName ? `${selectedName} ${data.month}` : `三级品类合计 ${data.month}`;
       const priorPeriodText = selectedName ? `${selectedName} ${yoyMonth}` : `三级品类合计 ${yoyMonth}`;
@@ -1684,7 +1713,8 @@
       const summaryStrip = `<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 12px"><div style="padding:10px 12px;border:1px solid #d9e4ef;border-radius:9px;background:#f8fbff"><span style="display:block;color:#718096;font-size:11px">当前退款率</span><b style="display:block;margin-top:4px;color:#173f73;font-size:18px">${currentRate == null ? '待补充' : percent(currentRate)}</b></div><div style="padding:10px 12px;border:1px solid #d9e4ef;border-radius:9px;background:#f8fbff"><span style="display:block;color:#718096;font-size:11px">客诉数量</span><b style="display:block;margin-top:4px;color:#173f73;font-size:18px">${count(refundComplaints.length)}</b></div><div style="padding:10px 12px;border:1px solid #d9e4ef;border-radius:9px;background:#f8fbff"><span style="display:block;color:#718096;font-size:11px">首要原因</span><b style="display:block;margin-top:4px;color:#173f73;font-size:14px">${escapeHtml(topReason)}</b></div><div style="padding:10px 12px;border:1px solid #d9e4ef;border-radius:9px;background:#f8fbff"><span style="display:block;color:#718096;font-size:11px">重点 SKU</span><b style="display:block;margin-top:4px;color:#173f73;font-size:14px">${escapeHtml(topSku)}</b></div></div>`;
       const categorySelectOptions = [`<option value="" ${!selectedName ? 'selected' : ''}>三级品类合计</option>`, ...categoryOptions.map(name => `<option value="${escapeHtml(name)}" ${selectedName === name ? 'selected' : ''}>${escapeHtml(name)}</option>`)].join('');
       const categoryFilter = `<div class="refund-category-filter"><div class="refund-filter-heading"><div><b>三级品类筛选</b><span>搜索或下拉选择品类，查看对应退款与客诉表现</span></div><span class="refund-filter-current">当前：${escapeHtml(selectedName || '三级品类合计')}</span></div><div class="refund-filter-controls"><input id="refundCategorySearch" class="refund-category-search" type="search" placeholder="搜索三级品类" autocomplete="off"><select id="refundCategorySelect" class="refund-category-select" aria-label="选择三级品类">${categorySelectOptions}</select></div><div id="refundQuickCategories" class="refund-quick-categories"><button class="segmented-button${!selectedName ? ' active' : ''}" data-refund-category="">三级品类合计</button>${categoryOptions.map(name => `<button class="segmented-button${selectedName === name ? ' active' : ''}" data-refund-category="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('')}</div></div>`;
-      return `<div class="refund-analysis-title"><div><h2>退款与客诉分析</h2><div class="note">退款金额、退款率与客诉标签联动展示，按三级品类筛选定位问题</div></div><div class="refund-analysis-method">口径：退款率 = 退款金额 ÷ KM销售额</div></div>${summaryStrip}<div class="refund-kpi-grid">${categoryCards}</div>${categoryFilter}${detail}<div class="refund-analysis-grid"><div class="card refund-trend-card"><div class="head"><div><h3>${title}</h3><div class="note">退款率，节点直接标注数值</div></div></div><div class="refund-trend-chart">${trendChart}</div></div><div class="card refund-insight-card"><h3>Insight → Trouble → Key Action</h3><div class="refund-insight-block"><b>Insight | ${escapeHtml(data.month || '当前月份')}</b><span>${insight}</span></div><div class="refund-trouble-block"><b>Trouble</b><span>${trouble}</span></div><div class="refund-action-block"><b>Key Action | P0 | 0–30天</b><span>${action}</span></div></div></div><div class="refund-table-grid"><div class="card refund-reason-full"><h3>退款原因 TOP10</h3><div class="tablewrap"><table class="table refund-table"><thead><tr><th>退款原因</th><th>本期数量</th><th>占比</th><th>同比变化</th></tr></thead><tbody>${reasonTable}</tbody></table></div></div><div class="card refund-sku-card"><h3>退款金额 TOP10 SKU</h3><div class="note">按退款金额排序。客诉占比 = 该 SKU 客诉数 ÷ 当前筛选范围客诉总数。未匹配系统SKU时显示对应 ASIN。</div><div class="tablewrap"><table class="table refund-table"><thead><tr><th>系统SKU / ASIN</th><th>退款金额</th><th>退款率</th><th>最高退款问题原因</th><th>客诉占比</th></tr></thead><tbody>${skuTable}</tbody></table></div></div></div>`;
+       const sourceNote = useKmSummary ? '退款金额来自 KM 月度汇总，客诉原因来自客诉明细。当前上传数据没有 SKU 级退款金额，因此重点 SKU 按客诉数展示，退款金额以“—”表示。' : '按退款金额排序。客诉占比 = 该 SKU 客诉数 ÷ 当前筛选范围客诉总数。';
+       return `<div class="refund-analysis-title"><div><h2>退款与客诉分析</h2><div class="note">退款金额、退款率与客诉标签联动展示，按三级品类筛选定位问题</div></div><div class="refund-analysis-method">口径：退款率 = 退款金额 ÷ KM销售额</div></div>${summaryStrip}<div class="refund-kpi-grid">${categoryCards}</div>${categoryFilter}${detail}<div class="refund-analysis-grid"><div class="card refund-trend-card"><div class="head"><div><h3>${title}</h3><div class="note">退款率，节点直接标注数值</div></div></div><div class="refund-trend-chart">${trendChart}</div></div><div class="card refund-insight-card"><h3>Insight → Trouble → Key Action</h3><div class="refund-insight-block"><b>Insight | ${escapeHtml(data.month || '当前月份')}</b><span>${insight}</span></div><div class="refund-trouble-block"><b>Trouble</b><span>${trouble}</span></div><div class="refund-action-block"><b>Key Action | P0 | 0–30天</b><span>${action}</span></div></div></div><div class="refund-table-grid"><div class="card refund-reason-full"><h3>退款原因 TOP10</h3><div class="tablewrap"><table class="table refund-table"><thead><tr><th>退款原因</th><th>本期数量</th><th>占比</th><th>同比变化</th></tr></thead><tbody>${reasonTable}</tbody></table></div></div><div class="card refund-sku-card"><h3>退款 / 客诉重点 TOP10 SKU</h3><div class="note">${sourceNote}</div><div class="tablewrap"><table class="table refund-table"><thead><tr><th>系统SKU / ASIN</th><th>退款金额</th><th>退款率</th><th>客诉数</th><th>最高退款问题原因</th><th>客诉占比</th></tr></thead><tbody>${skuTable}</tbody></table></div></div></div>`;
     };
     let panel = document.getElementById('refundRateAnalysis');
     if (!panel) {
