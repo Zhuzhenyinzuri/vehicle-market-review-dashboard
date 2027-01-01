@@ -2,7 +2,7 @@
   const config = window.SUPABASE_CONFIG;
   if (!config) return;
 
-  const state = { loading: false, lastKey: '', timer: null, lastData: null, vehicleId: '', trendMetric: 'sales', brandPeriod: 'mom', searchPeriod: 'mom', categoryPeriod: 'mom', categoryVehicleLevel: '', refundCategory: '', submodelDimension: 'vehicle', submodelPeriod: 'mom', detailSubmodel: '', detailCategory: '' };
+  const state = { loading: false, lastKey: '', timer: null, lastData: null, vehicleId: '', trendMetric: 'sales', brandPeriod: 'mom', searchPeriod: 'mom', categoryPeriod: 'mom', categoryVehicleLevel: '', refundCategory: '', submodelDimension: 'vehicle', submodelPeriod: 'mom', detailSubmodel: '', detailCategory: '', loadAttempts: 0 };
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
@@ -26,6 +26,20 @@
     return weightedTotal / totalWeight;
   };
   const uniqueCount = (rows, field) => new Set(rows.map(row => text(row[field])).filter(Boolean)).size;
+
+  function renderLoadingState(message = '正在读取车型数据，请稍候…') {
+    const summary = document.getElementById('marketOverviewSummary');
+    if (summary && !state.lastData) summary.textContent = message;
+    const brandSummary = document.getElementById('brandCompetitionSummary');
+    if (brandSummary && !state.lastData) brandSummary.textContent = message;
+    const brandRows = document.getElementById('brandCompetitionRows');
+    if (brandRows && !state.lastData) brandRows.innerHTML = '<tr><td colspan="12" class="placeholder">正在读取市场品牌数据…</td></tr>';
+    const budgetSection = headingSection(document.getElementById('tab-overview'), '3. 预算达成与经营质量');
+    const budgetBody = budgetSection?.querySelector('tbody');
+    if (budgetBody && !state.lastData) budgetBody.innerHTML = '<tr><td colspan="11" class="placeholder">正在读取预算与经营数据…</td></tr>';
+    const traffic = document.getElementById('trafficSummary');
+    if (traffic && !state.lastData) traffic.innerHTML = '<div class="card kpi"><div class="label">流量</div><div class="value">加载中</div><div class="compare">正在读取数据…</div></div><div class="card kpi"><div class="label">转化率</div><div class="value">加载中</div><div class="compare">正在读取数据…</div></div><div class="card kpi"><div class="label">广告花费</div><div class="value">加载中</div><div class="compare">正在读取数据…</div></div><div class="card kpi"><div class="label">广告费率</div><div class="value">加载中</div><div class="compare">正在读取数据…</div></div>';
+  }
 
   // 2B uploads are append-only in older database versions. Rows written by one
   // upload share the same created_at timestamp, so keep the newest complete
@@ -1680,6 +1694,7 @@
   async function load() {
     if (state.loading) return;
     state.loading = true;
+    renderLoadingState();
     try {
       const vehicle = await currentVehicle();
       if (!vehicle) {
@@ -1707,7 +1722,18 @@
       ]);
       const coreGet = index => coreSets[index].status === 'fulfilled' ? coreSets[index].value : [];
       const marketRows = coreGet(0);
+      const coreFailed = coreSets.some(result => result.status === 'rejected');
+      if (coreFailed || !marketRows.length) {
+        if (state.loadAttempts < 3) {
+          state.loadAttempts += 1;
+          state.loading = false;
+          renderLoadingState(`数据读取遇到短暂延迟，正在重试（${state.loadAttempts}/3）…`);
+          state.timer = setTimeout(load, 1800);
+          return;
+        }
+      }
       const data = { vehicleName: vehicle.name, market: marketRows, km: latestKmBatchRows(coreGet(1), marketRows), budget: coreGet(2), category: [], vehicleShare: [], aba: [], opportunity: [], fbt: [], complaints: [], secondaryReady: false };
+      state.loadAttempts = 0;
       const coreMonth = latestMonth([data.market, data.km]);
       data.month = coreMonth;
       state.lastData = data;
@@ -1729,6 +1755,7 @@
         fetchTable('fbt_bundle_data', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc'),
         fetchTable('customer_complaints', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc')
       ]);
+      const secondaryFailed = secondarySets.some(result => result.status === 'rejected');
       const secondaryGet = index => secondarySets[index].status === 'fulfilled' ? secondarySets[index].value : [];
       const budgetSecondary = secondaryGet(0);
       if (budgetSecondary.length) data.budget = budgetSecondary;
@@ -1738,7 +1765,16 @@
       data.opportunity = secondaryGet(4);
       data.fbt = secondaryGet(5);
       data.complaints = secondaryGet(6);
-      data.secondaryReady = true;
+      data.secondaryReady = !secondaryFailed;
+      if (secondaryFailed && state.loadAttempts < 3) {
+        state.loadAttempts += 1;
+        state.lastData = data;
+        renderSearch(data);
+        state.loading = false;
+        state.timer = setTimeout(load, 1800);
+        return;
+      }
+      state.loadAttempts = 0;
       const month = latestMonth([data.market].filter(group => group.length).concat([data.km, data.budget, data.category, data.vehicleShare, data.aba, data.opportunity, data.fbt, data.complaints]));
       const key = vehicle.id + ':' + month + ':' + data.market.length + ':' + data.km.length;
       if (state.lastKey === key) return;
