@@ -26,6 +26,35 @@
     return weightedTotal / totalWeight;
   };
   const uniqueCount = (rows, field) => new Set(rows.map(row => text(row[field])).filter(Boolean)).size;
+
+  // 2B uploads are append-only in older database versions. Rows written by one
+  // upload share the same created_at timestamp, so keep the newest complete
+  // batch for each month and ignore stale duplicate batches. If the newest
+  // batch is obviously larger than the market total, fall back to the newest
+  // batch that is within a reasonable range.
+  function latestKmBatchRows(rows, marketRows) {
+    const output = [];
+    const months = [...new Set(rows.map(monthOf).filter(Boolean))];
+    months.forEach(month => {
+      const current = rowsAtMonth(rows, month);
+      const batches = new Map();
+      current.forEach(row => {
+        const key = text(row.created_at) || `legacy-${row.id || Math.random()}`;
+        const batch = batches.get(key) || [];
+        batch.push(row);
+        batches.set(key, batch);
+      });
+      const ordered = [...batches.entries()].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+      const marketSales = sum(rowsAtMonth(marketRows, month), 'market_sales');
+      const selected = ordered.find(([, batch]) => {
+        if (!marketSales) return true;
+        const sales = sum(batch, 'sales');
+        return sales <= marketSales * 1.2;
+      }) || ordered[0];
+      if (selected) output.push(...selected[1]);
+    });
+    return output;
+  }
   const headingSection = (root, title) => [...root.querySelectorAll('h2')]
     .find(heading => text(heading.textContent) === title)?.closest('.card');
   const yoyValue = (rows, month, field) => {
@@ -1646,7 +1675,8 @@
         fetchTable('budget_targets', 'select=*&vehicle_id=eq.' + vehicle.id + '&order=data_month.desc,id.asc')
       ]);
       const coreGet = index => coreSets[index].status === 'fulfilled' ? coreSets[index].value : [];
-      const data = { vehicleName: vehicle.name, market: coreGet(0), km: coreGet(1), budget: coreGet(2), category: [], vehicleShare: [], aba: [], opportunity: [], fbt: [], complaints: [], secondaryReady: false };
+      const marketRows = coreGet(0);
+      const data = { vehicleName: vehicle.name, market: marketRows, km: latestKmBatchRows(coreGet(1), marketRows), budget: coreGet(2), category: [], vehicleShare: [], aba: [], opportunity: [], fbt: [], complaints: [], secondaryReady: false };
       const coreMonth = latestMonth([data.market, data.km]);
       data.month = coreMonth;
       state.lastData = data;
