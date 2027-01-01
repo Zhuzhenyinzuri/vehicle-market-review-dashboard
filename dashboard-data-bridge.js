@@ -53,12 +53,21 @@
       const current = rowsAtMonth(rows, month);
       const batches = new Map();
       current.forEach(row => {
-        const key = text(row.created_at) || `legacy-${row.id || Math.random()}`;
+        // Older rows may not have created_at. They still belong to one legacy
+        // upload batch and must not be split into one batch per row.
+        const key = text(row.created_at) || 'legacy';
         const batch = batches.get(key) || [];
         batch.push(row);
         batches.set(key, batch);
       });
-      const ordered = [...batches.entries()].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+      const ordered = [...batches.entries()].sort((a, b) => {
+        const aTime = Date.parse(a[0]);
+        const bTime = Date.parse(b[0]);
+        if (Number.isFinite(aTime) && Number.isFinite(bTime)) return bTime - aTime;
+        if (Number.isFinite(aTime)) return -1;
+        if (Number.isFinite(bTime)) return 1;
+        return String(b[0]).localeCompare(String(a[0]));
+      });
       const marketSales = sum(rowsAtMonth(marketRows, month), 'market_sales');
       const selected = ordered.find(([, batch]) => {
         if (!marketSales) return true;
@@ -1030,15 +1039,17 @@
     }
     const km = aggregateKm(data.km, data.month);
     const priorKm = aggregateKm(data.km, previousMonth(data.month));
+    const hasCurrentKm = rowsAtMonth(data.km, data.month).length > 0;
+    const hasPriorKm = rowsAtMonth(data.km, previousMonth(data.month)).length > 0;
     const currentCvr = km.conversionRate == null && km.traffic ? km.units / km.traffic : km.conversionRate;
     const priorCvr = priorKm.conversionRate == null && priorKm.traffic ? priorKm.units / priorKm.traffic : priorKm.conversionRate;
     const currentAdRate = km.netSales ? km.adSpend / km.netSales : null;
     const priorAdRate = priorKm.netSales ? priorKm.adSpend / priorKm.netSales : null;
     summary.innerHTML = [
-      ['流量', count(km.traffic), changeHtml(km.traffic, priorKm.traffic, 'up')],
-      ['转化率', currentCvr == null ? '待补充' : percent(currentCvr), changeHtml(currentCvr, priorCvr, 'up')],
-      ['广告花费', money(km.adSpend), changeHtml(km.adSpend, priorKm.adSpend, 'up')],
-      ['广告费率', currentAdRate == null ? '待补充' : percent(currentAdRate), changeHtml(currentAdRate, priorAdRate, 'down')]
+      ['流量', hasCurrentKm ? count(km.traffic) : '待补充', hasCurrentKm ? changeHtml(km.traffic, hasPriorKm ? priorKm.traffic : null, 'up') : '正在读取数据…'],
+      ['转化率', hasCurrentKm && currentCvr != null ? percent(currentCvr) : '待补充', hasCurrentKm ? changeHtml(currentCvr, hasPriorKm ? priorCvr : null, 'up') : '正在读取数据…'],
+      ['广告花费', hasCurrentKm ? money(km.adSpend) : '待补充', hasCurrentKm ? changeHtml(km.adSpend, hasPriorKm ? priorKm.adSpend : null, 'up') : '正在读取数据…'],
+      ['广告费率', hasCurrentKm && currentAdRate != null ? percent(currentAdRate) : '待补充', hasCurrentKm ? changeHtml(currentAdRate, hasPriorKm ? priorAdRate : null, 'down') : '正在读取数据…']
     ].map(([label, value, change]) => `<div class="card kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="compare">环比：${change}</div></div>`).join('');
   }
 
@@ -1721,8 +1732,9 @@
       ]);
       const coreGet = index => coreSets[index].status === 'fulfilled' ? coreSets[index].value : [];
       const marketRows = coreGet(0);
+      const kmRows = latestKmBatchRows(coreGet(1), marketRows);
       const coreFailed = coreSets.some(result => result.status === 'rejected');
-      if (coreFailed || !marketRows.length) {
+      if (coreFailed || !marketRows.length || !kmRows.length) {
         if (state.loadAttempts < 3) {
           state.loadAttempts += 1;
           state.loading = false;
@@ -1731,7 +1743,7 @@
           return;
         }
       }
-      const data = { vehicleName: vehicle.name, market: marketRows, km: latestKmBatchRows(coreGet(1), marketRows), budget: coreGet(2), category: [], vehicleShare: [], aba: [], opportunity: [], fbt: [], complaints: [], secondaryReady: false };
+      const data = { vehicleName: vehicle.name, market: marketRows, km: kmRows, budget: coreGet(2), category: [], vehicleShare: [], aba: [], opportunity: [], fbt: [], complaints: [], secondaryReady: false };
       state.loadAttempts = 0;
       const coreMonth = latestMonth([data.market, data.km]);
       data.month = coreMonth;
