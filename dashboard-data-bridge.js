@@ -315,7 +315,11 @@
   function renderBrandCompetition(data) {
     const body = document.getElementById('brandCompetitionRows');
     if (!body) return;
-    const currentRows = rowsAtMonth(data.market, data.month).filter(row => text(row.brand));
+    let currentRows = rowsAtMonth(data.market, data.month).filter(row => text(row.brand));
+    if (!currentRows.length) {
+      const fallbackMonth = latestMonth([data.market]);
+      currentRows = rowsAtMonth(data.market, fallbackMonth).filter(row => text(row.brand));
+    }
     if (!currentRows.length) {
       body.innerHTML = '<tr><td colspan="12" class="placeholder">当前月份市场数据未识别到品牌字段</td></tr>';
       return;
