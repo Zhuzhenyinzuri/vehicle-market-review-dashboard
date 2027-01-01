@@ -69,38 +69,41 @@
     const maxRows = 20000;
     const loadPage = async offset => {
       const separator = query ? '&' : '';
-      const response = await fetch(config.url + '/rest/v1/' + table + '?' + query + separator + 'limit=' + pageSize + '&offset=' + offset, {
-        cache: 'no-store',
-        headers: {
-          apikey: config.publishableKey,
-          Authorization: 'Bearer ' + config.publishableKey,
-          Prefer: 'count=exact',
-          'Cache-Control': 'no-cache',
-          Pragma: 'no-cache'
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const response = await fetch(config.url + '/rest/v1/' + table + '?' + query + separator + 'limit=' + pageSize + '&offset=' + offset, {
+          cache: 'no-store',
+          headers: {
+            apikey: config.publishableKey,
+            Authorization: 'Bearer ' + config.publishableKey,
+            Prefer: 'count=exact',
+            'Cache-Control': 'no-cache',
+            Pragma: 'no-cache'
+          }
+        });
+        if (response.ok) {
+          const rows = await response.json();
+          const range = response.headers.get('content-range') || '';
+          const totalMatch = range.match(/\/(\d+)$/);
+          return { rows, total: totalMatch ? Number(totalMatch[1]) : null };
         }
-      });
-      if (!response.ok) throw new Error(table + ': ' + response.status);
-      const rows = await response.json();
-      const range = response.headers.get('content-range') || '';
-      const totalMatch = range.match(/\/(\d+)$/);
-      return { rows, total: totalMatch ? Number(totalMatch[1]) : null };
+        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 500));
+      }
+      throw new Error(table + ': page ' + offset + ' failed');
     };
     const first = await loadPage(0);
-    const pages = [];
-    if (first.total != null) {
-      const offsets = [];
-      for (let offset = pageSize; offset < Math.min(first.total, maxRows); offset += pageSize) offsets.push(offset);
-      pages.push(...await Promise.all(offsets.map(loadPage)));
-    } else {
-      let offset = pageSize;
-      let previous = first;
-      while (previous.rows.length === pageSize && offset < maxRows) {
-        previous = await loadPage(offset);
-        pages.push(previous);
-        offset += pageSize;
+    const pages = [first];
+    const limit = first.total != null ? Math.min(first.total, maxRows) : maxRows;
+    for (let offset = pageSize; offset < limit; offset += pageSize) {
+      try {
+        pages.push(await loadPage(offset));
+      } catch (error) {
+        // Keep the successfully loaded newest pages. A later page can fail
+        // transiently without making the current month disappear.
+        console.warn('partial data load', table, offset, error);
+        break;
       }
     }
-    return [first, ...pages].flatMap(page => page.rows);
+    return pages.flatMap(page => page.rows);
   }
 
   async function currentVehicle() {
