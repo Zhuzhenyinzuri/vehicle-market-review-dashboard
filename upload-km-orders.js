@@ -52,7 +52,8 @@
       order: ['订单号', 'Amazon Order ID', 'Order ID'],
       sku: ['MSKU', '平台SKU', 'Seller SKU'],
       asin: ['ASIN', '子Asin'],
-      shop: ['店铺']
+      shop: ['店铺'],
+      date: ['订购日期', '订单日期', 'Order Date', 'Purchase Date', 'purchase-date']
     };
     for (const name of workbook.SheetNames) {
       const { columns, body } = readSheet(workbook, name, fields);
@@ -66,13 +67,35 @@
     throw new Error('订单表需要「订单号」，并包含「MSKU」「平台SKU」或「ASIN」列。');
   }
 
-  function summarizeOrders(lines, { bySku, asins }) {
-    const counts = { matchedSku: 0, matchedAsin: 0, unmatched: 0, conflicts: 0, missingOrder: 0 };
-    const orders = new Map();
+  function monthOf(value) {
+    const match = text(value).match(/(20\d{2})\s*[-/.年]\s*(\d{1,2})/);
+    return match ? `${match[1]}-${String(match[2]).padStart(2, '0')}` : '';
+  }
+
+  function summarizeOrders(lines, { bySku, asins }, fallbackMonth = '') {
+    const totals = { matchedSku: 0, matchedAsin: 0, unmatched: 0, conflicts: 0, missingOrder: 0 };
+    const buckets = new Map();
+    const getBucket = month => {
+      const key = month || fallbackMonth || 'unknown';
+      if (!buckets.has(key)) buckets.set(key, {
+        month: key,
+        totalLines: 0,
+        matchedSku: 0,
+        matchedAsin: 0,
+        unmatched: 0,
+        conflicts: 0,
+        missingOrder: 0,
+        orders: new Map()
+      });
+      return buckets.get(key);
+    };
 
     for (const line of lines) {
+      const bucket = getBucket(monthOf(line.date));
+      bucket.totalLines++;
       if (!line.order) {
-        counts.missingOrder++;
+        bucket.missingOrder++;
+        totals.missingOrder++;
         continue;
       }
 
@@ -81,28 +104,46 @@
       let asin;
       if (candidates) {
         if (candidates.size !== 1 || (orderAsin && !candidates.has(orderAsin))) {
-          counts.conflicts++;
+          bucket.conflicts++;
+          totals.conflicts++;
           continue;
         }
         [asin] = candidates;
-        counts.matchedSku++;
+        bucket.matchedSku++;
+        totals.matchedSku++;
       } else if (asins.has(orderAsin)) {
         asin = orderAsin;
-        counts.matchedAsin++;
+        bucket.matchedAsin++;
+        totals.matchedAsin++;
       } else {
-        counts.unmatched++;
+        bucket.unmatched++;
+        totals.unmatched++;
         continue;
       }
 
       const key = JSON.stringify([line.shop, line.order]);
-      if (!orders.has(key)) orders.set(key, new Set());
-      orders.get(key).add(asin);
+      if (!bucket.orders.has(key)) bucket.orders.set(key, new Set());
+      bucket.orders.get(key).add(asin);
     }
 
+    const months = [...buckets.values()].map(bucket => ({
+      month: bucket.month === 'unknown' ? '' : bucket.month,
+      totalLines: bucket.totalLines,
+      matchedSku: bucket.matchedSku,
+      matchedAsin: bucket.matchedAsin,
+      unmatched: bucket.unmatched,
+      conflicts: bucket.conflicts,
+      missingOrder: bucket.missingOrder,
+      kmOrders: bucket.orders.size,
+      associatedOrders: [...bucket.orders.values()].filter(items => items.size >= 2).length
+    })).sort((a, b) => a.month.localeCompare(b.month));
+
     return {
-      ...counts,
-      kmOrders: orders.size,
-      associatedOrders: [...orders.values()].filter(items => items.size >= 2).length
+      ...totals,
+      totalLines: lines.length,
+      kmOrders: months.reduce((sum, month) => sum + month.kmOrders, 0),
+      associatedOrders: months.reduce((sum, month) => sum + month.associatedOrders, 0),
+      months
     };
   }
 
@@ -132,7 +173,7 @@
     return `原表 ASIN ${counts.original} 行 · 2B 补齐 ${counts.matched} 行 · 未匹配 ${counts.unmatched} 行 · SKU 对应多个 ASIN ${counts.ambiguous} 行 · 缺少 SKU ${counts.missingSku} 行`;
   };
 
-  window.previewKmOrders = async function (kmFile, orderFile) {
+  window.previewKmOrders = async function (kmFile, orderFile, fallbackMonth = '') {
     const [kmBuffer, orderBuffer] = await Promise.all([
       kmFile.arrayBuffer(),
       orderFile.arrayBuffer()
@@ -140,6 +181,6 @@
     const mapping = readKmMapping(XLSX.read(kmBuffer, { raw: true }));
     const lines = readOrderLines(XLSX.read(orderBuffer, { raw: true }));
     if (!lines.length) throw new Error('订单表没有商品明细。');
-    return { ...summarizeOrders(lines, mapping), totalLines: lines.length };
+    return { ...summarizeOrders(lines, mapping, fallbackMonth), totalLines: lines.length };
   };
 })();

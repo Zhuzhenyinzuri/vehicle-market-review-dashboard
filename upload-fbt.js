@@ -93,21 +93,28 @@
 
   async function previewPurchase(scope, file) {
     if (!scope.kmFile) throw new Error('请先在 2B 选择 KM 内部表。');
-    const stats = await window.previewKmOrders(scope.kmFile, file);
-    const notes = `订单明细 ${stats.totalLines} 行，SKU 匹配 ${stats.matchedSku} 行，ASIN 匹配 ${stats.matchedAsin} 行，未匹配 ${stats.unmatched} 行，冲突 ${stats.conflicts} 行，缺少订单号 ${stats.missingOrder} 行。`;
-    if (!stats.kmOrders) {
+    const stats = await window.previewKmOrders(scope.kmFile, file, scope.month);
+    const monthly = (stats.months || []).filter(row => row.month && row.kmOrders);
+    if (!monthly.length) {
+      const notes = `订单明细 ${stats.totalLines} 行，SKU 匹配 ${stats.matchedSku} 行，ASIN 匹配 ${stats.matchedAsin} 行，未匹配 ${stats.unmatched} 行，冲突 ${stats.conflicts} 行，缺少订单号 ${stats.missingOrder} 行。`;
       return { message: `暂无匹配的 KM 订单。\n${notes}` };
     }
-    const rate = stats.associatedOrders / stats.kmOrders;
-    return {
-      row: {
+    const rows = monthly.map(month => {
+      const rate = month.associatedOrders / month.kmOrders;
+      const notes = `${month.month}：订单明细 ${month.totalLines} 行，SKU 匹配 ${month.matchedSku} 行，ASIN 匹配 ${month.matchedAsin} 行，未匹配 ${month.unmatched} 行，冲突 ${month.conflicts} 行，缺少订单号 ${month.missingOrder} 行。`;
+      return {
         metric_type: purchaseMetric,
-        purchase_count: stats.associatedOrders,
-        main_order_count: stats.kmOrders,
+        data_month: month.month + '-01',
+        purchase_count: month.associatedOrders,
+        main_order_count: month.kmOrders,
         purchase_rate: rate,
         notes
-      },
-      message: `已匹配 KM 订单的关联购买率 ${rateText(rate)}（${stats.associatedOrders} / ${stats.kmOrders} 笔）。\n${notes}`
+      };
+    });
+    const detail = monthly.map(month => `${month.month}：${rateText(month.associatedOrders / month.kmOrders)}（${month.associatedOrders} / ${month.kmOrders} 笔）`).join('\n');
+    return {
+      row: rows,
+      message: `已按订购日期自动拆分 ${rows.length} 个月的 KM 订单，合计 ${stats.totalLines} 行。\n${detail}\n提交后将分别写入对应月份。`
     };
   }
 
@@ -260,20 +267,28 @@
         (selected, file) => previewCoverage(db, selected, file));
       const purchase = bindCard('km-order', '6B', kmFile, previewPurchase);
       mountTargets(db, vehicle, month);
-      this.pendingRows = () => [coverage.pending(), purchase.pending()].filter(Boolean);
+      this.pendingRows = () => {
+        const coverageRow = coverage.pending();
+        const purchaseRows = purchase.pending();
+        return [
+          ...(coverageRow ? [coverageRow] : []),
+          ...(Array.isArray(purchaseRows) ? purchaseRows : purchaseRows ? [purchaseRows] : [])
+        ];
+      };
       this.saveMonthly = async (rows, { vehicleId: id, ym, user }) => {
-        const { error } = await db.from(table).insert(rows.map(row => ({
+        const payload = rows.map(row => ({
           ...row,
           vehicle_id: id,
-          data_month: ym,
+          data_month: row.data_month || ym,
           record_type: monthlyRecord,
           submitted_by: user.email
-        })));
+        }));
+        const { error } = await db.from(table).insert(payload);
         if (error) throw error;
-        rows.forEach(row => {
-          coverage.saved(row);
-          purchase.saved(row);
-        });
+        const coverageRow = rows.find(row => row.metric_type === coverageMetric);
+        const purchaseRows = rows.filter(row => row.metric_type === purchaseMetric);
+        if (coverageRow) coverage.saved(coverageRow);
+        if (purchaseRows.length) purchase.saved(purchase.pending());
       };
     }
   };
