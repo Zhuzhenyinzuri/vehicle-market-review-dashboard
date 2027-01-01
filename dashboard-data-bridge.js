@@ -600,10 +600,9 @@
   }
 
   function renderFilters(data) {
-    const months = [...new Set([
-      ...data.market, ...data.km, ...data.budget, ...data.category, ...data.vehicleShare,
-      ...data.aba, ...data.opportunity, ...data.fbt, ...data.complaints
-    ].map(monthOf).filter(Boolean))].sort().reverse();
+    // Month navigation follows actual market/KM observations. Future budget
+    // targets are not valid detail months and should not appear in the picker.
+    const months = [...new Set([...data.market, ...data.km].map(monthOf).filter(Boolean))].sort().reverse();
     const monthSelect = document.getElementById('detailMonthSelect') || document.querySelector('#vehiclePage .controls select');
     if (monthSelect && months.length) {
       monthSelect.innerHTML = months.map(month => `<option value="${month}">${month.slice(0, 4)}年${Number(month.slice(5, 7))}月</option>`).join('');
