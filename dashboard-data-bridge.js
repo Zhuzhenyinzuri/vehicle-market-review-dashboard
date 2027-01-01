@@ -1775,7 +1775,10 @@
         return;
       }
       state.loadAttempts = 0;
-      const month = latestMonth([data.market].filter(group => group.length).concat([data.km, data.budget, data.category, data.vehicleShare, data.aba, data.opportunity, data.fbt, data.complaints]));
+      // The dashboard month must follow actual market/KM data. Budget targets,
+      // annual goals, or other future-dated uploads must not move the whole
+      // detail page to a month that has no actual market rows.
+      const month = latestMonth([data.market, data.km]);
       const key = vehicle.id + ':' + month + ':' + data.market.length + ':' + data.km.length;
       if (state.lastKey === key) return;
       state.lastKey = key;
