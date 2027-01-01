@@ -299,8 +299,7 @@
     if (note) note.textContent = '按月份比较市场与 KEMIMOTO，节点直接标注数值';
     const width = 760;
     const height = 285;
-    const left = 48;
-    const right = 12;
+    const left = 82;\n    const right = 24;
     const top = 18;
     const bottom = 45;
     const plotWidth = width - left - right;
