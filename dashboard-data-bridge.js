@@ -126,7 +126,11 @@
   function renderBrandTop5(data) {
     const target = document.getElementById('brandTop5Rows');
     if (!target) return;
-    const currentRows = rowsAtMonth(data.market, data.month).filter(row => text(row.brand));
+    let currentRows = rowsAtMonth(data.market, data.month).filter(row => text(row.brand));
+    if (!currentRows.length) {
+      const fallbackMonth = latestMonth([data.market]);
+      currentRows = rowsAtMonth(data.market, fallbackMonth).filter(row => text(row.brand));
+    }
     if (!currentRows.length) {
       target.innerHTML = '<tr><td colspan="7" class="placeholder">当前月份市场数据未识别到品牌字段</td></tr>';
       return;
@@ -749,18 +753,19 @@
   function renderBudget(data) {
     const section = headingSection(document.getElementById('tab-overview'), '3. 预算达成与经营质量');
     const body = section?.querySelector('tbody');
-    const budgetRows = rowsAtMonth(data.budget, data.month);
-    const km = aggregateKm(data.km, data.month);
-    const target = budgetTargetForMonth(data.budget, data.month);
+    const budgetMonth = rowsAtMonth(data.budget, data.month).length ? data.month : latestMonth([data.budget]);
+    const budgetRows = rowsAtMonth(data.budget, budgetMonth);
+    const km = aggregateKm(data.km, budgetMonth);
+    const target = budgetTargetForMonth(data.budget, budgetMonth);
     if (!body || !budgetRows.length || !target) {
       if (body) body.innerHTML = '<tr><td colspan="11" class="placeholder">当前月份未上传预算数据</td></tr>';
       return;
     }
     const salesBudget = number(target.sales);
     const profitTarget = number(target.profit);
-    const cumulativeSalesProgress = cumulativeBudgetProgress(data, data.month, 'sales', 'sales');
-    const cumulativeProfitProgress = cumulativeBudgetProgress(data, data.month, 'profit', 'profit');
-    const priorKm = aggregateKm(data.km, previousMonth(data.month));
+    const cumulativeSalesProgress = cumulativeBudgetProgress(data, budgetMonth, 'sales', 'sales');
+    const cumulativeProfitProgress = cumulativeBudgetProgress(data, budgetMonth, 'profit', 'profit');
+    const priorKm = aggregateKm(data.km, previousMonth(budgetMonth));
     const profitRate = km.netSales ? km.profit / km.netSales : null;
     const priorProfitRate = priorKm.netSales ? priorKm.profit / priorKm.netSales : null;
     const adRate = km.netSales ? km.adSpend / km.netSales : null;
@@ -993,6 +998,30 @@
     wrap.style.display = '';
   }
 
+  function renderTrafficSummary(data) {
+    const section = document.getElementById('trafficSummarySection');
+    if (!section) return;
+    let summary = document.getElementById('trafficSummary');
+    if (!summary) {
+      summary = document.createElement('div');
+      summary.id = 'trafficSummary';
+      summary.className = 'kpis';
+      section.appendChild(summary);
+    }
+    const km = aggregateKm(data.km, data.month);
+    const priorKm = aggregateKm(data.km, previousMonth(data.month));
+    const currentCvr = km.conversionRate == null && km.traffic ? km.units / km.traffic : km.conversionRate;
+    const priorCvr = priorKm.conversionRate == null && priorKm.traffic ? priorKm.units / priorKm.traffic : priorKm.conversionRate;
+    const currentAdRate = km.netSales ? km.adSpend / km.netSales : null;
+    const priorAdRate = priorKm.netSales ? priorKm.adSpend / priorKm.netSales : null;
+    summary.innerHTML = [
+      ['流量', count(km.traffic), changeHtml(km.traffic, priorKm.traffic, 'up')],
+      ['转化率', currentCvr == null ? '待补充' : percent(currentCvr), changeHtml(currentCvr, priorCvr, 'up')],
+      ['广告花费', money(km.adSpend), changeHtml(km.adSpend, priorKm.adSpend, 'up')],
+      ['广告费率', currentAdRate == null ? '待补充' : percent(currentAdRate), changeHtml(currentAdRate, priorAdRate, 'down')]
+    ].map(([label, value, change]) => `<div class="card kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="compare">环比：${change}</div></div>`).join('');
+  }
+
   function renderSearch(data) {
     if (data.secondaryReady === false) {
       const abaSummary = document.getElementById('abaSummary');
@@ -1093,12 +1122,7 @@
       if (trafficSection) trafficSection.appendChild(summary);
       else document.getElementById('tab-search')?.prepend(summary);
     }
-    summary.innerHTML = [
-      ['流量', count(km.traffic), changeHtml(km.traffic, priorKm.traffic, 'up')],
-      ['转化率', currentCvr == null ? '待补充' : percent(currentCvr), changeHtml(currentCvr, priorCvr, 'up')],
-      ['广告花费', money(km.adSpend), `<span>${changeText(km.adSpend, priorKm.adSpend)}</span>`],
-      ['广告费率', currentAdRate == null ? '待补充' : percent(currentAdRate), changeHtml(currentAdRate, priorAdRate, 'down')]
-    ].map(([label, value, change]) => `<div class="card kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="metric-compare"><b>${periodLabel}</b>：${change}</div></div>`).join('');
+    renderTrafficSummary(data);
 
     const keywordGrid = document.querySelectorAll('#tab-search .keyword-grid .small .placeholder');
     const keywordCount = new Set(opportunityRows.map(row => text(row.keyword)).filter(Boolean)).size;
@@ -1684,6 +1708,7 @@
       renderMarketOverview(data);
       renderBrandCompetition(data);
       renderBudget(data);
+      renderTrafficSummary(data);
       renderCategories(data);
       renderProductCoverage(data);
       renderSearch(data);
@@ -1717,6 +1742,7 @@
       renderMarketOverview(data);
       renderBrandCompetition(data);
       renderBudget(data);
+      renderTrafficSummary(data);
       renderCategories(data);
       renderProductCoverage(data);
       renderSearch(data);
