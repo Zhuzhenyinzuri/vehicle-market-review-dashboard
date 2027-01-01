@@ -815,6 +815,11 @@
     const profitTarget = number(target.profit);
     const cumulativeSalesProgress = cumulativeBudgetProgress(data, budgetMonth, 'sales', 'sales');
     const cumulativeProfitProgress = cumulativeBudgetProgress(data, budgetMonth, 'profit', 'profit');
+    const budgetMonths = new Set(data.budget.map(monthOf).filter(Boolean));
+    const missingBudgetMonths = monthsThrough(budgetMonth).filter(month => !budgetMonths.has(month));
+    const missingBudgetLabel = missingBudgetMonths.length
+      ? `未上传${missingBudgetMonths.length === 1 ? missingBudgetMonths[0].slice(5) + '月' : '1-' + missingBudgetMonths.at(-1).slice(5) + '月'}预算`
+      : '待补充';
     const priorKm = aggregateKm(data.km, previousMonth(budgetMonth));
     const profitRate = km.netSales ? km.profit / km.netSales : null;
     const priorProfitRate = priorKm.netSales ? priorKm.profit / priorKm.netSales : null;
@@ -823,11 +828,12 @@
     const refundRate = km.sales ? km.refundAmount / km.sales : null;
     const priorRefundRate = priorKm.sales ? priorKm.refundAmount / priorKm.sales : null;
     const thresholdCell = (value, target) => value == null ? '<span>待补充</span>' : `<span class="${value >= target ? 'positive' : 'negative'}">${percent(value)}</span>`;
+    const cumulativeCell = value => value == null ? `<span title="累计完成率需要从1月到当前月份的预算，或上传年度目标">${escapeHtml(missingBudgetLabel)}</span>` : `<span class="${value >= 1 ? 'positive' : 'negative'}">${percent(value)}</span>`;
     const values = [
       thresholdCell(salesBudget ? km.sales / salesBudget : null, 1),
-      thresholdCell(cumulativeSalesProgress, 1),
+      cumulativeCell(cumulativeSalesProgress),
       thresholdCell(profitTarget ? km.profit / profitTarget : null, 1),
-      thresholdCell(cumulativeProfitProgress, 1),
+      cumulativeCell(cumulativeProfitProgress),
       profitRate == null ? '<span>待补充</span>' : `<span>${percent(profitRate)}</span>`,
       changeHtml(profitRate, priorProfitRate, 'up'),
       adRate == null ? '<span>待补充</span>' : `<span>${percent(adRate)}</span>`,
