@@ -1353,14 +1353,18 @@
     const vehicleName = text(data.vehicleName || '当前车型');
     const vehicleLabel = escapeHtml(vehicleName);
     const monthLabel = escapeHtml(data.month || '当前月份');
+    const actualFbtMonths = [...new Set((data.fbt || [])
+      .filter(row => text(row.record_type) !== 'FBT年度目标' && monthOf(row))
+      .map(monthOf))].sort();
+    const actualFbtMonthCount = actualFbtMonths.length;
     const title = document.getElementById('fbtModuleTitle');
     const scope = document.getElementById('fbtModuleScope');
     const badge = document.getElementById('fbtVehicleBadge');
     const metricTitle = document.getElementById('fbtMetricTitle');
     const mappingTitle = document.getElementById('fbtMappingTitle');
     if (title) title.textContent = `${vehicleName} FBT关联销售效果`;
-    if (scope) scope.textContent = `当前车型：${vehicleName}｜数据月份：${data.month || '当前月份'}｜仅统计该车型已映射的 KEMIMOTO ASIN、订单和 FBT 采集结果`;
-    if (badge) badge.textContent = `${vehicleName} · ${data.month || '当前月份'}`;
+    if (scope) scope.textContent = `当前车型：${vehicleName}｜数据月份：${data.month || '当前月份'}｜FBT实际月份：${actualFbtMonthCount}/13｜仅统计该车型已映射的 KEMIMOTO ASIN、订单和 FBT 采集结果`;
+    if (badge) badge.textContent = `${vehicleName} · ${data.month || '当前月份'} · FBT实际 ${actualFbtMonthCount}/13月`;
     if (metricTitle) metricTitle.textContent = `${vehicleName} FBT购买率与覆盖率汇总`;
     if (mappingTitle) mappingTitle.textContent = `${vehicleName} FBT数据映射与覆盖状态`;
     document.querySelectorAll('[data-fbt-label]').forEach(element => {
@@ -1431,6 +1435,8 @@
     if (coverageCountMeta) coverageCountMeta.innerHTML = `KM ASIN总数：${coverage ? count(coverage.main_order_count) : '待补充'}`;
     const trendTarget = document.getElementById('fbtTrendChart');
     if (trendTarget) {
+      const trendBadge = trendTarget.closest('.fbt-trend-card')?.querySelector('.period-label');
+      if (trendBadge) trendBadge.textContent = `已接入 ${actualFbtMonthCount}/13 个实际月份`;
       const latestMonthMetric = new Map();
       (data.fbt || []).filter(row => text(row.record_type) !== 'FBT年度目标' && monthOf(row)).forEach(row => {
         const key = `${monthOf(row)}|${text(row.metric_type)}`;
@@ -1442,7 +1448,11 @@
       const values = trendRows.flatMap(row => [row.purchase?.purchase_rate, row.coverage?.purchase_rate]).filter(value => value !== null && value !== undefined).map(rateNumber);
       if (trendRows.length < 2 || !values.length) {
         trendTarget.querySelector('svg').innerHTML = '';
-        trendTarget.querySelector('.chart-empty').style.display = '';
+        const empty = trendTarget.querySelector('.chart-empty');
+        empty.innerHTML = actualFbtMonthCount === 0
+          ? '<b>FBT趋势：暂无月度实际数据</b><br>请按月份上传 6A 关联覆盖率和 6B 关联购买率数据'
+          : `<b>FBT趋势：已接入 ${actualFbtMonthCount}/13 个实际月份</b><br>当前只有 ${actualFbtMonths.map(month => `${month.slice(0, 4)}年${Number(month.slice(5, 7))}月`).join('、')}，再补充至少 1 个月后显示趋势`;
+        empty.style.display = '';
       } else {
         trendTarget.querySelector('.chart-empty').style.display = 'none';
         const width = 760;
