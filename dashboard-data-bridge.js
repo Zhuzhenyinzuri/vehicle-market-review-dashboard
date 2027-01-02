@@ -38,7 +38,7 @@
     const budgetBody = budgetSection?.querySelector('tbody');
     if (budgetBody && !state.lastData) budgetBody.innerHTML = '<tr><td colspan="11" class="placeholder">正在读取预算与经营数据…</td></tr>';
     const traffic = document.getElementById('trafficSummary');
-    if (traffic && !state.lastData) traffic.innerHTML = '<div class="card kpi"><div class="label">流量</div><div class="value">加载中</div><div class="compare">正在读取数据…</div></div><div class="card kpi"><div class="label">转化率</div><div class="value">加载中</div><div class="compare">正在读取数据…</div></div><div class="card kpi"><div class="label">广告花费</div><div class="value">加载中</div><div class="compare">正在读取数据…</div></div><div class="card kpi"><div class="label">广告费率</div><div class="value">加载中</div><div class="compare">正在读取数据…</div></div>';
+    if (traffic && !state.lastData) traffic.innerHTML = '<div class="card kpi"><div class="label">流量</div><div class="value">加载中</div><div class="compare"><span class="compare-label">环比：</span><span>正在读取数据…</span></div></div><div class="card kpi"><div class="label">转化率</div><div class="value">加载中</div><div class="compare"><span class="compare-label">环比：</span><span>正在读取数据…</span></div></div><div class="card kpi"><div class="label">广告花费</div><div class="value">加载中</div><div class="compare"><span class="compare-label">环比：</span><span>正在读取数据…</span></div></div><div class="card kpi"><div class="label">广告费率</div><div class="value">加载中</div><div class="compare"><span class="compare-label">环比：</span><span>正在读取数据…</span></div></div>';
   }
 
   // 2B uploads are append-only in older database versions. Rows written by one
@@ -1077,7 +1077,7 @@
       ['转化率', hasCurrentKm && currentCvr != null ? percent(currentCvr) : '待补充', hasCurrentKm ? changeHtml(currentCvr, hasPriorKm ? priorCvr : null, 'up') : '正在读取数据…'],
       ['广告花费', hasCurrentKm ? money(km.adSpend) : '待补充', hasCurrentKm ? changeHtml(km.adSpend, hasPriorKm ? priorKm.adSpend : null, 'up') : '正在读取数据…'],
       ['广告费率', hasCurrentKm && currentAdRate != null ? percent(currentAdRate) : '待补充', hasCurrentKm ? changeHtml(currentAdRate, hasPriorKm ? priorAdRate : null, 'down') : '正在读取数据…']
-    ].map(([label, value, change]) => `<div class="card kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="compare">环比：${change}</div></div>`).join('');
+    ].map(([label, value, change]) => `<div class="card kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="compare"><span class="compare-label">环比：</span>${change}</div></div>`).join('');
   }
 
   function renderSearch(data) {
@@ -2048,5 +2048,6 @@
   window.addEventListener('load', () => { schedule(); setTimeout(schedule, 1200); });
   schedule();
 })();
+
 
 
